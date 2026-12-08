@@ -1,0 +1,25 @@
+# Build outputs
+build/
+build-*/
+release-build/
+vs-build/
+xcode-build/
+output/
+bin/
+
+# Dependencies fetched by CPM (see docs/BUILD-NOTES.md)
+app/libs/
+
+# macOS
+.DS_Store
+
+# Local environment / secrets
+.env
+.env.local
+
+# Editor / tooling
+.vscode/
+.idea/
+*.o
+*.a
+*.dSYM/
