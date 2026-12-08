@@ -98,9 +98,11 @@ folder is left untouched). Restart the app afterwards.
 ## Documentation
 
 - [RESEARCH.md](docs/RESEARCH.md) — full research: NAM A2, TONE3000, Freeze
-  2010/Pico 2023, open source, patents, licenses, DSP spec.
-- [STATUS.md](docs/STATUS.md) — current status, checks, next steps.
-- [BUILD-NOTES.md](docs/BUILD-NOTES.md) — build commands and benchmarks.
+  2010/Pico 2023, open source, patents, licenses, DSP spec (Russian).
+- [STATUS.md](docs/STATUS.md) — current status, checks, next steps
+  ([Русский](docs/STATUS.ru.md)).
+- [BUILD-NOTES.md](docs/BUILD-NOTES.md) — build commands and benchmarks
+  ([Русский](docs/BUILD-NOTES.ru.md)).
 - [FreezeDSP README](freeze-dsp/README.md) — API, algorithm, limitations.
 - [ICECRYSTAL.md](app/ICECRYSTAL.md) — what the fork adds.
 

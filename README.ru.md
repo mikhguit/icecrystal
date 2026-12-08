@@ -95,8 +95,10 @@ ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets" \
 
 - [RESEARCH.md](docs/RESEARCH.md) — полный research: NAM A2, TONE3000, Freeze
   2010/Pico 2023, open source, патенты, лицензии, DSP-спека.
-- [STATUS.md](docs/STATUS.md) — текущий статус, проверки, следующие шаги.
-- [BUILD-NOTES.md](docs/BUILD-NOTES.md) — сборка/бенчмарки.
+- [STATUS.md](docs/STATUS.md) — текущий статус, проверки, следующие шаги
+  ([English](docs/STATUS.md), [Русский](docs/STATUS.ru.md)).
+- [BUILD-NOTES.md](docs/BUILD-NOTES.md) — сборка/бенчмарки
+  ([English](docs/BUILD-NOTES.md), [Русский](docs/BUILD-NOTES.ru.md)).
 - [FreezeDSP README](freeze-dsp/README.md) — API, алгоритм, ограничения.
 - [ICECRYSTAL.md](app/ICECRYSTAL.md) — что добавлено в форк.
 
