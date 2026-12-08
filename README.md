@@ -1,9 +1,9 @@
-# IceCrystal v0.2.1 — NAM A2 + Freeze для macOS
+# IceCrystal v0.2.2 — NAM A2 + Freeze для macOS
 
 Standalone-приложение для macOS: загрузка NAM A2-моделей (`.nam`) и встроенная
 эмуляция EHX **Pico Deep Freeze** (2023) + **Classic Freeze** (2010).
 
-**Статус:** v0.2.1 собрана и запускается (RT-safe захват, без дропаутов). Три характера звука:
+**Статус:** v0.2.2 собрана и запускается (RT-safe захват, universal arm64+x86_64). Три характера звука:
 **NOTE** (луп по периодам), **DIFFUSE** (FDN-хвост), **SYNTH** (аддитивный
 ресинтез).
 **Лицензия:** IceCrystal как целое — AGPLv3 (JUCE 9 AGPL); `freeze-dsp` — MIT;
@@ -39,15 +39,24 @@ upstream-форк — MIT (см. [`LICENSES.md`](LICENSES.md) и [`COPYING`](COP
   аддитивный ресинтез; на аккордах автоматически откат в NOTE).
 - **Space** в standalone — freeze-футсвитч; **⌘+Backspace** — снять слой
   (в плагине Space остаётся транспортом хоста).
+- **MIDI**: переключение пресетов (`Next/Previous Preset`, Program Change) и
+  управление фризом (`Freeze (hold)` / `Freeze (toggle)`, слои) — см.
+  [`app/ICECRYSTAL.md`](app/ICECRYSTAL.md#midi-footswitch-m-vave-chocolate-plus-and-friends).
 - Пресеты сохраняют режим/Dry/Effect/Speed/Gliss/Smooth/Diffusion; footswitch
   и pop-layer — performance state, сбрасываются при restore.
 
 ## Быстрый старт
 
+Нужны macOS, Xcode Command Line Tools и CMake 3.22+. Первый configure сам
+скачивает JUCE и GoogleTest через CPM (нужна сеть); `app/libs/` в репозиторий
+не входит.
+
 ```bash
-cd nam-freeze/app
+git clone https://github.com/mikhguit/icecrystal.git
+cd icecrystal/app
 cmake -B build -S . -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release \
-  -DBUILD_AAX=OFF -DBUILD_LV2=OFF -DBUILD_CLAP=OFF
+  -DBUILD_AAX=OFF -DBUILD_LV2=OFF -DBUILD_CLAP=OFF \
+  -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 cmake --build build --target TONE3000_Standalone -j 8
 open build/plugin/TONE3000_artefacts/Release/Standalone/IceCrystal.app
 ```
@@ -61,14 +70,14 @@ open build/plugin/TONE3000_artefacts/Release/Standalone/IceCrystal.app
 ### Тесты
 
 ```bash
-cd nam-freeze/freeze-dsp && ./build/freeze_tests
+cd freeze-dsp && cmake -B build -S . && cmake --build build -j 8 && ./build/freeze_tests
 cd ../app
 ICECRYSTAL_DATA_DIR=/tmp/icecrystal-test-data \
 ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets" \
   ./build/test/DspTests_artefacts/Release/DspTests --gtest_brief=1
 ```
 
-Текущий результат: FreezeDSP — все тесты; полный DSP-suite — **247/247**.
+Текущий результат: FreezeDSP — все тесты; полный DSP-suite — **249/249**.
 
 ---
 
@@ -115,7 +124,7 @@ WAV-примеры в `freeze-dsp/demos/`:
 
 - Gliss — crossfade, не portamento.
 - Нет A/B с железом; L/X/diffusion/Auto — гипотезы.
-- Сборка arm64-only; universal/notarized release — следующий шаг.
+- Universal-сборка есть; подпись и нотаризация — следующий шаг.
 - Онлайн-каталог Tone3000 требует свой publishable key; локальные A2 работают.
 - TONE3000 browser сохраняет upstream-брендинг; продукт и app data —
   IceCrystal.
