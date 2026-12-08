@@ -1,55 +1,59 @@
-# IceCrystal v0.2.2 — NAM A2 + Freeze для macOS
+# IceCrystal v0.2.2 — NAM A2 + Freeze for macOS
 
-Standalone-приложение для macOS: загрузка NAM A2-моделей (`.nam`) и встроенная
-эмуляция EHX **Pico Deep Freeze** (2023) + **Classic Freeze** (2010).
+**English** · [Русский](README.ru.md)
 
-**Статус:** v0.2.2 собрана и запускается (RT-safe захват, universal arm64+x86_64). Три характера звука:
-**NOTE** (луп по периодам), **DIFFUSE** (FDN-хвост), **SYNTH** (аддитивный
-ресинтез).
-**Лицензия:** IceCrystal как целое — AGPLv3 (JUCE 9 AGPL); `freeze-dsp` — MIT;
-upstream-форк — MIT (см. [`LICENSES.md`](LICENSES.md) и [`COPYING`](COPYING)).
+A standalone macOS app that loads NAM A2 models (`.nam`) and emulates the EHX
+**Pico Deep Freeze** (2023) and **Classic Freeze** (2010).
+
+**Status:** v0.2.2 builds and runs (RT-safe capture, universal arm64 + x86_64).
+Three freeze characters: **NOTE** (period-locked loop), **DIFFUSE** (FDN tail),
+**SYNTH** (additive resynthesis).
+
+**License:** IceCrystal as a whole is AGPLv3 (JUCE 9 is AGPL); `freeze-dsp` is
+MIT; the upstream fork is MIT (see [`LICENSES.md`](LICENSES.md) and
+[`COPYING`](COPYING)).
 
 ---
 
-## Что уже работает
+## What works
 
-- NAM A2 (Full/Lite) через форк `tone-3000/tone3000-plugin`, включая локальные
-  `.nam` и IR.
-- **Classic Freeze:** FAST / SLOW / LATCH, fade-пресеты 200/400, 200/1000,
-  800/3200 мс, dry всегда unity, EFFECT — wet.
+- NAM A2 (Full/Lite) through the `tone-3000/tone3000-plugin` fork, including
+  local `.nam` models and IRs.
+- **Classic Freeze:** FAST / SLOW / LATCH, fade presets 200/400, 200/1000 and
+  800/3200 ms, dry always unity, EFFECT controls the wet signal.
 - **Pico Deep Freeze:** LATCH / MOMENT / AUTO, DRY/EFFECT, SPEED/LAYER, GLISS,
-  слои, spectral-flux авто-триггер, bypass-топологии.
-- **SMOOTH** — регулировка атаки: 0 = как сейчас (резкая атака повторяется),
-  1 = сглаженный «настоящий» пад.
-- **DIFFUSION** — allpass-диффузия для reverb-ish характера.
-- **`- LAYER`** — удалить верхний слой и вернуть предыдущий микс; рядом
-  показывается `LAYERS N`.
-- **LOOP** — длина захвата от **20 мс до 60 с** (по умолчанию 350 мс).
-  Короткие значения — фриз, длинные — уже лупер.
-- **NOTE LOCK** — автоматически (при уверенном питче) округляет луп до
-  целого числа периодов и ставит кроссфейд 1–3 периода; убирает биения и
-  «перемотку» на нотах.
-- **AGC** — медленная автоматика wet-уровня, сглаживает периодическую
-  огибающую лупа.
-- **MOTION** — медленная модуляция скорости чтения (±4 цента), чтобы
-  застывшая нота не звучала статично.
-- **GLISS** — кроссфейд + varispeed-портamento (Pico Latch/Moment/Auto).
-- **CHARACTER** — `NOTE` (по умолчанию), `DIFFUSE` (allpass + 4-линейный FDN
-  с модуляцией: «бесконечный» смазанный хвост), `SYNTH` (YIN + гармоники,
-  аддитивный ресинтез; на аккордах автоматически откат в NOTE).
-- **Space** в standalone — freeze-футсвитч; **⌘+Backspace** — снять слой
-  (в плагине Space остаётся транспортом хоста).
-- **MIDI**: переключение пресетов (`Next/Previous Preset`, Program Change) и
-  управление фризом (`Freeze (hold)` / `Freeze (toggle)`, слои) — см.
+  layers, spectral-flux auto-trigger, bypass topologies.
+- **SMOOTH** — attack control: 0 keeps the current sharp, repeating attack,
+  1 smooths it into a sustained pad.
+- **DIFFUSION** — allpass diffusion for the reverb-ish character.
+- **`- LAYER`** — removes the newest layer and restores the previous mix; the
+  panel shows `LAYERS N`.
+- **LOOP** — capture length from **20 ms to 60 s** (default 350 ms). Short
+  values freeze, long values turn the engine into a looper.
+- **NOTE LOCK** — when the pitch is confident, the loop is rounded to a whole
+  number of periods and the seam crossfade is 1–3 periods; removes beating and
+  the "rewind" feel on sustained notes.
+- **AGC** — slow wet leveler that flattens the periodic envelope of a looped
+  phrase.
+- **MOTION** — slow read-rate modulation (±4 cents) so a frozen note is not
+  static.
+- **GLISS** — crossfade plus varispeed portamento (Pico Latch/Moment/Auto).
+- **CHARACTER** — `NOTE` (default), `DIFFUSE` (allpass + a modulated 4-line
+  FDN: an infinite smeared tail), `SYNTH` (YIN + harmonics, additive
+  resynthesis; chords fall back to NOTE automatically).
+- **Space** in the standalone acts as the freeze footswitch; **⌘+Backspace**
+  removes a layer (in a plugin, Space stays with the host transport).
+- **MIDI:** preset switching (`Next/Previous Preset`, program change) and
+  freeze control (`Freeze (hold)` / `Freeze (toggle)`, layers) — see
   [`app/ICECRYSTAL.md`](app/ICECRYSTAL.md#midi-footswitch-m-vave-chocolate-plus-and-friends).
-- Пресеты сохраняют режим/Dry/Effect/Speed/Gliss/Smooth/Diffusion; footswitch
-  и pop-layer — performance state, сбрасываются при restore.
+- Presets store mode/Dry/Effect/Speed/Gliss/Smooth/Diffusion; the footswitch
+  and pop-layer are performance state and reset on restore.
 
-## Быстрый старт
+## Quick start
 
-Нужны macOS, Xcode Command Line Tools и CMake 3.22+. Первый configure сам
-скачивает JUCE и GoogleTest через CPM (нужна сеть); `app/libs/` в репозиторий
-не входит.
+You need macOS, Xcode Command Line Tools and CMake 3.22+. The first configure
+downloads JUCE and GoogleTest through CPM (network required); `app/libs/` is not
+part of the repository.
 
 ```bash
 git clone https://github.com/mikhguit/icecrystal.git
@@ -61,13 +65,14 @@ cmake --build build --target TONE3000_Standalone -j 8
 open build/plugin/TONE3000_artefacts/Release/Standalone/IceCrystal.app
 ```
 
-Снежинка в header → `POWER` → играть и нажимать/держать `FREEZE` (или Space).
-`SMOOTH`/`DIFFUSION`/`- LAYER` — в той же панели. Пока freeze звучит,
-снежинка и кнопка `FREEZE` подсвечиваются синим.
+Open the snowflake in the header, enable `POWER`, then play and press/hold
+`FREEZE` (or Space). `SMOOTH`, `DIFFUSION` and `- LAYER` live in the same
+panel. While a freeze is sounding, the snowflake and the `FREEZE` button light
+up blue.
 
 ![IceCrystal v0.2 freeze panel](docs/images/freeze-panel-v02.png)
 
-### Тесты
+### Tests
 
 ```bash
 cd freeze-dsp && cmake -B build -S . && cmake --build build -j 8 && ./build/freeze_tests
@@ -77,54 +82,59 @@ ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets" \
   ./build/test/DspTests_artefacts/Release/DspTests --gtest_brief=1
 ```
 
-Текущий результат: FreezeDSP — все тесты; полный DSP-suite — **249/249**.
+Current result: FreezeDSP passes all tests; the full DSP suite passes
+**249/249**.
 
 ---
 
-## Пресеты из TONE3000
+## TONE3000 presets
 
-После переименования app-data папки старые пресеты лежат отдельно. Скрипт
+After the app-data folder was renamed, older presets live elsewhere. The
 [`scripts/migrate-tone3000-presets.sh`](scripts/migrate-tone3000-presets.sh)
-копирует 12 пользовательских и 8 factory-пресетов в
-`~/Library/Application Support/IceCrystal/Presets` (исходная папка TONE3000 не
-изменяется). После этого перезапустите приложение.
+script copies 12 user and 8 factory presets into
+`~/Library/Application Support/IceCrystal/Presets` (the original TONE3000
+folder is left untouched). Restart the app afterwards.
 
-## Документация
+## Documentation
 
-- [RESEARCH.md](docs/RESEARCH.md) — полный research: NAM A2, TONE3000, Freeze
-  2010/Pico 2023, open source, патенты, лицензии, DSP-спека.
-- [STATUS.md](docs/STATUS.md) — текущий статус, проверки, следующие шаги.
-- [BUILD-NOTES.md](docs/BUILD-NOTES.md) — сборка/бенчмарки.
-- [FreezeDSP README](freeze-dsp/README.md) — API, алгоритм, ограничения.
-- [ICECRYSTAL.md](app/ICECRYSTAL.md) — что добавлено в форк.
+- [RESEARCH.md](docs/RESEARCH.md) — full research: NAM A2, TONE3000, Freeze
+  2010/Pico 2023, open source, patents, licenses, DSP spec.
+- [STATUS.md](docs/STATUS.md) — current status, checks, next steps.
+- [BUILD-NOTES.md](docs/BUILD-NOTES.md) — build commands and benchmarks.
+- [FreezeDSP README](freeze-dsp/README.md) — API, algorithm, limitations.
+- [ICECRYSTAL.md](app/ICECRYSTAL.md) — what the fork adds.
 
-## Структура
+## Layout
 
 ```
-nam-freeze/
-├── README.md
-├── COPYING                 # AGPLv3 для IceCrystal как целого
+icecrystal/
+├── README.md               # this file (English)
+├── README.ru.md            # Russian
+├── COPYING                 # AGPLv3 for IceCrystal as a whole
 ├── LICENSES.md
 ├── docs/
 │   ├── RESEARCH.md
 │   ├── STATUS.md
 │   └── BUILD-NOTES.md
-├── freeze-dsp/             # C++17 FreezeEngine + тесты + CLI + демо
-├── app/                    # форк tone3000-plugin (IceCrystal)
-└── scripts/                # (план) сборка/подпись/notarization
+├── freeze-dsp/             # C++17 FreezeEngine + tests + CLI + demos
+├── app/                    # tone3000-plugin fork (IceCrystal)
+└── scripts/                # preset migration, build/signing helpers
 ```
 
-## Демо
+## Demos
 
-WAV-примеры в `freeze-dsp/demos/`:
+WAV examples in `freeze-dsp/demos/`:
 `classic-latch`, `classic-slow`, `pico-latch`, `pico-moment`, `pico-auto`,
-`pico-latch-attack0` vs `pico-latch-smooth`.
+`pico-latch-attack0` vs `pico-latch-smooth`, plus the v0.2 characters
+`v02-note`, `v02-diffuse`, `v02-synth`.
 
-## Известные ограничения
+## Known limitations
 
-- Gliss — crossfade, не portamento.
-- Нет A/B с железом; L/X/diffusion/Auto — гипотезы.
-- Universal-сборка есть; подпись и нотаризация — следующий шаг.
-- Онлайн-каталог Tone3000 требует свой publishable key; локальные A2 работают.
-- TONE3000 browser сохраняет upstream-брендинг; продукт и app data —
+- GLISS is a varispeed portamento (tape-style, formants shift), not a
+  formant-preserving pitch shifter.
+- No hardware A/B; L/X/diffusion/Auto settings remain hypotheses.
+- A universal build exists; signing and notarization are the next step.
+- The online TONE3000 catalog needs your own publishable key; local A2 models
+  work without it.
+- The TONE3000 browser keeps upstream branding; the product and app data are
   IceCrystal.
