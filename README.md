@@ -1,13 +1,14 @@
-# IceCrystal v0.2.2 — NAM A2 + Freeze for macOS
+# IceCrystal v0.3.0 — NAM A2 + Freeze for macOS
 
 **English** · [Русский](README.ru.md)
 
 A standalone macOS app that loads NAM A2 models (`.nam`) and emulates the EHX
 **Pico Deep Freeze** (2023) and **Classic Freeze** (2010).
 
-**Status:** v0.2.2 builds and runs (RT-safe capture, universal arm64 + x86_64).
-Three freeze characters: **NOTE** (period-locked loop), **DIFFUSE** (FDN tail),
-**SYNTH** (additive resynthesis).
+**Status:** v0.3.0 builds and runs (RT-safe chunked capture, ring sized by
+LOOP, universal arm64 + x86_64). Four freeze characters: **NOTE**
+(period-locked loop), **DIFFUSE** (FDN tail), **SYNTH** (additive
+resynthesis), **SPECTRAL** (STFT magnitude hold).
 
 **License:** IceCrystal as a whole is AGPLv3 (JUCE 9 is AGPL); `freeze-dsp` is
 MIT; the upstream fork is MIT (see [`LICENSES.md`](LICENSES.md) and
@@ -49,6 +50,12 @@ MIT; the upstream fork is MIT (see [`LICENSES.md`](LICENSES.md) and
 - Presets store mode/Dry/Effect/Speed/Gliss/Smooth/Diffusion; the footswitch
   and pop-layer are performance state and reset on restore.
 
+## Download
+
+Prebuilt artifacts are attached to [GitHub Releases](https://github.com/mikhguit/icecrystal/releases).
+The local build is ad-hoc signed (no Apple Developer ID yet): on first launch
+use right-click → Open, or `xattr -dr com.apple.quarantine IceCrystal.app`.
+
 ## Quick start
 
 You need macOS, Xcode Command Line Tools and CMake 3.22+. The first configure
@@ -82,8 +89,8 @@ ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets" \
   ./build/test/DspTests_artefacts/Release/DspTests --gtest_brief=1
 ```
 
-Current result: FreezeDSP passes all tests; the full DSP suite passes
-**249/249**.
+Current result: FreezeDSP passes all tests (22 test functions); the full DSP
+suite passes **249/249**.
 
 ---
 
@@ -127,15 +134,16 @@ icecrystal/
 
 WAV examples in `freeze-dsp/demos/`:
 `classic-latch`, `classic-slow`, `pico-latch`, `pico-moment`, `pico-auto`,
-`pico-latch-attack0` vs `pico-latch-smooth`, plus the v0.2 characters
-`v02-note`, `v02-diffuse`, `v02-synth`.
+`pico-latch-attack0` vs `pico-latch-smooth`, the v0.2 characters
+`v02-note`, `v02-diffuse`, `v02-synth`, and `v03-spectral`.
 
 ## Known limitations
 
 - GLISS is a varispeed portamento (tape-style, formants shift), not a
   formant-preserving pitch shifter.
 - No hardware A/B; L/X/diffusion/Auto settings remain hypotheses.
-- A universal build exists; signing and notarization are the next step.
+- The app is ad-hoc signed; Developer ID signing and notarization need an
+  Apple certificate (`scripts/release-macos.sh` supports both).
 - The online TONE3000 catalog needs your own publishable key; local A2 models
   work without it.
 - The TONE3000 browser keeps upstream branding; the product and app data are

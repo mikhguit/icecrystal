@@ -386,6 +386,59 @@ void testLoopLengths()
   }
 }
 
+void testLongCaptureIsChunked()
+{
+  // 6 s loop: the copy must be spread over blocks and the voice must stay
+  // silent until it is complete, then sound.
+  Rig rig (48000, 10);
+  rig.engine.setMode (icecrystal::Mode::PicoLatch);
+  icecrystal::FreezeParams p = rig.engine.getParams();
+  p.loopLengthSec = 6.0f;
+  p.autoTrim = false;
+  p.attack = 0.0f;
+  rig.engine.setParams (p);
+  CHECK (rig.engine.reserveLoopCapacity (6.5));
+
+  rig.fill (0, 6 * 48000, 220.0, 0.25f);
+  rig.process (6 * 48000);
+  rig.engine.setFootswitch (true);
+
+  CHECK (rig.engine.activeVoices() == 1);
+  CHECK (! rig.engine.isActive());  // silent while copying
+
+  // 512 blocks of 64 samples = 0.68 s, far more than the copy needs.
+  rig.fillSilence (6 * 48000, 2 * 48000);
+  rig.process (2 * 48000);
+  CHECK (rig.engine.isActive());
+  CHECK (rig.rms (7 * 48000, 4800) > 0.01f);
+  CHECK (rig.finite());
+}
+
+void testReserveShrinksAndGrows()
+{
+  Rig rig (48000, 10);
+  rig.engine.setMode (icecrystal::Mode::PicoLatch);
+  icecrystal::FreezeParams p = rig.engine.getParams();
+  p.loopLengthSec = 6.0f;
+  p.autoTrim = false;
+  rig.engine.setParams (p);
+  CHECK (rig.engine.reserveLoopCapacity (6.5));
+
+  // A shorter reservation afterwards (a LOOP knob move) is accepted while
+  // nothing is sounding, and the ring keeps working.
+  CHECK (rig.engine.reserveLoopCapacity (2.5));
+  p.loopLengthSec = 2.0f;
+  rig.engine.setParams (p);
+  rig.fill (0, 2 * 48000, 330.0, 0.25f);
+  rig.process (2 * 48000);
+  rig.engine.setFootswitch (true);
+  rig.fillSilence (2 * 48000, 48000);
+  rig.process (48000);
+  CHECK (rig.engine.activeVoices() == 1);
+  CHECK (rig.engine.isActive());
+  CHECK (rig.finite());
+}
+
 void testGlissPortamento()
 {
   Rig rig (48000, 6);
@@ -460,6 +513,60 @@ void testSynthCharacter()
   const float b = rig.rms (96000 + 16800, 2400);
   CHECK (a > 0.01f);
   CHECK (std::fabs (a - b) < a * 0.35f);
+}
+
+void testSpectralCharacter()
+{
+  Rig rig (48000, 6);
+  rig.engine.setMode (icecrystal::Mode::PicoLatch);
+  icecrystal::FreezeParams p = rig.engine.getParams();
+  p.character = icecrystal::Character::Spectral;
+  p.speedLayer = 0.0f;
+  rig.engine.setParams (p);
+
+  rig.fill (0, 2 * 48000, 220.0, 0.25f);
+  rig.process (2 * 48000);
+  rig.engine.setFootswitch (true);
+  rig.fillSilence (2 * 48000, 2 * 48000);
+  rig.process (48000);
+
+  CHECK (rig.engine.activeVoices() == 1);
+  CHECK (rig.finite());
+  CHECK (rig.rms (96000, 4800) > 0.01f);
+
+  // Frozen spectrum: steady level, no loop-length periodicity.
+  const float a = rig.rms (96000, 2400);
+  const float b = rig.rms (96000 + 16800, 2400);
+  CHECK (std::fabs (a - b) < std::max (a, b) * 0.5f);
+}
+
+void testSpectralOnChord()
+{
+  // The spectral character does not need a pitch: a chord must work.
+  Rig rig (48000, 6);
+  rig.engine.setMode (icecrystal::Mode::PicoLatch);
+  icecrystal::FreezeParams p = rig.engine.getParams();
+  p.character = icecrystal::Character::Spectral;
+  p.speedLayer = 0.0f;
+  rig.engine.setParams (p);
+
+  for (int i = 0; i < 2 * 48000; ++i)
+  {
+    const double t = (double) i / 48000.0;
+    const float v = 0.12f * (float) (std::sin (2.0 * kPi * 220.0 * t)
+                                     + std::sin (2.0 * kPi * 277.18 * t)
+                                     + std::sin (2.0 * kPi * 329.63 * t));
+    rig.left[(size_t) i] = v;
+    rig.right[(size_t) i] = v;
+  }
+  rig.process (2 * 48000);
+  rig.engine.setFootswitch (true);
+  rig.fillSilence (2 * 48000, 48000);
+  rig.process (48000);
+
+  CHECK (rig.engine.activeVoices() == 1);
+  CHECK (rig.rms (96000, 4800) > 0.01f);
+  CHECK (rig.finite());
 }
 
 void testSynthFallsBackOnChord()
@@ -561,10 +668,14 @@ int main()
   testDiffusion();
   testPopLayer();
   testLoopLengths();
+  testLongCaptureIsChunked();
+  testReserveShrinksAndGrows();
   testGlissPortamento();
   testDiffuseCharacter();
   testSynthCharacter();
   testSynthFallsBackOnChord();
+  testSpectralCharacter();
+  testSpectralOnChord();
   testBypass();
   testSampleRates();
   testSilenceAndReset();

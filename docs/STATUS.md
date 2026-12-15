@@ -2,7 +2,7 @@
 
 **English** · [Русский](STATUS.ru.md)
 
-Updated: 2026-12-08. Version: 0.2.2.
+Updated: 2026-12-15. Version: 0.3.0.
 
 ## Decisions
 
@@ -27,6 +27,10 @@ Updated: 2026-12-08. Version: 0.2.2.
   - v0.2 characters: `NOTE` (loop), `DIFFUSE` (4 allpass + 4-line Hadamard FDN
     with modulated taps and a 25% direct loop), `SYNTH` (Goertzel harmonic
     analysis + additive resynthesis, chord fallback to NOTE).
+  - v0.3: `SPECTRAL` character (2048-point Hann STFT magnitude hold, up to 3
+    analysis frames, phase-vocoder bin advance, OLA hop 512); chunked long
+    capture (262144 samples/channel per block, voices silent until copied);
+    ring sized by LOOP (4–65 s, default ~1 MB instead of 25 MB).
   - Classic Fast/Slow/Latch, fade presets 200/400, 200/1000, 800/3200.
   - Pico Latch/Moment/Auto, Dry/Effect, Speed/Layer, Gliss (varispeed
     portamento), layers, spectral-flux onset.
@@ -81,6 +85,8 @@ Reason: the app-data folder was renamed to `IceCrystal`, so older presets in
   (otherwise 248 + 1 optional skip).
 - `IceCrystal.app` builds (arm64, 19 MB) and runs; the universal build
   (`build-universal`, arm64 + x86_64, 39 MB) is produced by the same tree.
+- v0.3 benchmark: 60 s capture trigger 0.45 ms, worst block 0.25 ms; spectral
+  p99 0.09 ms per block, capture max ~0.5 ms.
 - `bench_freeze` (v0.2.1+): p50 0.005 ms, p99.9 0.05 ms, max 0.18 ms on
   capture; 0 blocks above the 2.67 ms budget (128 samples @ 48 kHz).
 
@@ -100,10 +106,11 @@ committed; CPM fetches them on a fresh clone).
 
 ## Next
 
-1. Spectral engine (STFT magnitude hold) as the fourth character.
-2. Code signing, notarization, installer.
-3. Hardware A/B or wet-only references; tune L/X/diffusion/Auto.
-4. UI polish (layer visualization, hints, safe states).
+1. Developer ID signing + notarization (needs an Apple certificate; the release
+   script and CI workflow are ready).
+2. Hardware A/B or wet-only references; tune L/X/diffusion/Auto.
+3. UI polish (layer visualization, hints, safe states, AGC/auto-trim toggles).
+4. Formant-preserving GLISS and GLISS on SYNTH voices.
 
 ## Known limitations
 

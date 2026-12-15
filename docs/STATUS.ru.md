@@ -2,7 +2,7 @@
 
 [English](STATUS.md) · **Русский**
 
-Обновлено: 2026-12-08. Версия: 0.2.2.
+Обновлено: 2026-12-15. Версия: 0.3.0.
 
 ## Решения
 
@@ -26,6 +26,9 @@
   - v0.2 characters: `NOTE` (loop), `DIFFUSE` (4 allpass + 4-line Hadamard
     FDN with modulated taps and a 25% direct loop), `SYNTH` (Goertzel harmonic
     analysis + additive resynthesis, chord fallback to NOTE).
+  - v0.3: `SPECTRAL` (STFT magnitude hold 2048, до 3 кадров, phase-vocoder,
+    OLA hop 512); чанковый захват (262144 сэмпла/канал за блок, голос молчит
+    до окончания копии); ring по LOOP (4–65 с, ~1 МБ вместо 25 МБ).
   - Classic Fast/Slow/Latch, fade-пресеты 200/400, 200/1000, 800/3200.
   - Pico Latch/Moment/Auto, Dry/Effect, Speed/Layer, Gliss (varispeed
     portamento), слои, spectral-flux onset.
@@ -79,6 +82,8 @@
   (иначе 248 + 1 optional skip).
 - `IceCrystal.app` собран (19 МБ, arm64) и запускается; universal
   (`build-universal`, arm64+x86_64, 39 МБ) собирается из того же дерева.
+- Бенчмарк v0.3: захват 60 с — 0.45 мс на нажатие, худший блок 0.25 мс;
+  spectral p99 0.09 мс на блок, максимум захвата ~0.5 мс.
 - `bench_freeze` (v0.2.1): p50 0.005 мс, p99.9 0.05 мс, max 0.18 мс на захвате;
   0 блоков дольше бюджета 2.67 мс (128 сэмплов @ 48 кГц).
 
@@ -98,10 +103,11 @@ open build/plugin/TONE3000_artefacts/Release/Standalone/IceCrystal.app
 
 ## Следующее
 
-1. Spectral-движок (STFT magnitude hold) как четвёртый характер.
-2. Подпись, нотаризация, installer.
-3. A/B с железом или wet-only референсами; подстройка L/X/diffusion/Auto.
-4. UI-полировка (визуализация слоёв, подсказки, безопасные состояния).
+1. Developer ID-подпись + нотаризация (нужен сертификат Apple; скрипт релиза и
+   CI готовы).
+2. A/B с железом или wet-only референсами; подстройка L/X/diffusion/Auto.
+3. UI-полировка (визуализация слоёв, подсказки, тумблеры AGC/auto-trim).
+4. GLISS с сохранением формант и для SYNTH-голосов.
 
 ## Известные ограничения
 

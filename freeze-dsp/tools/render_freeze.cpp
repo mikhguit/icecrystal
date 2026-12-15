@@ -119,6 +119,8 @@ int main (int argc, char** argv)
     p.character = icecrystal::Character::Diffuse;
   else if (characterName == "synth")
     p.character = icecrystal::Character::Synth;
+  else if (characterName == "spectral")
+    p.character = icecrystal::Character::Spectral;
   p.bypass = icecrystal::BypassMode::Digital;
   engine.prepare (sr, 512, 2);
   engine.setMode (parseMode (modeName));

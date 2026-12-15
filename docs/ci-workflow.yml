@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  freeze-dsp:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build FreezeDSP
+        run: |
+          cd freeze-dsp
+          cmake -B build -S . -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j 4
+      - name: Test FreezeDSP
+        run: ./freeze-dsp/build/freeze_tests
+      - name: Benchmark (128 samples @ 48 kHz)
+        run: |
+          ./freeze-dsp/build/bench_freeze --mode pico-latch --character note --loop 0.35 --auto --seconds 10
+          ./freeze-dsp/build/bench_freeze --mode pico-latch --character spectral --loop 0.35 --auto --seconds 10
+
+  app:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          cmake -B app/build -S app -G "Unix Makefiles" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DBUILD_AAX=OFF -DBUILD_LV2=OFF -DBUILD_CLAP=OFF
+      - name: Build standalone
+        run: cmake --build app/build --target TONE3000_Standalone -j 4
+      - name: Build tests
+        run: cmake --build app/build --target DspTests -j 4
+      - name: Run DSP tests
+        env:
+          ICECRYSTAL_DATA_DIR: /tmp/icecrystal-test-data
+        run: ./app/build/test/DspTests_artefacts/Release/DspTests --gtest_brief=1
+      - name: Package app
+        run: |
+          mkdir -p dist
+          ditto -c -k --keepParent \
+            app/build/plugin/TONE3000_artefacts/Release/Standalone/IceCrystal.app \
+            dist/IceCrystal-macOS-universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IceCrystal-macOS-universal
+          path: dist/IceCrystal-macOS-universal.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [freeze-dsp, app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: IceCrystal-macOS-universal
+          path: dist
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "IceCrystal ${TAG#v}" \
+              --notes "See CHANGELOG.md for details. Universal macOS build (arm64 + x86_64), ad-hoc signed."
+          gh release upload "$TAG" dist/IceCrystal-macOS-universal.zip --clobber

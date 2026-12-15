@@ -82,6 +82,16 @@ IN --------------------------------------------------------------> DRY -> OUT
 - **AGC**: a slow (10 ms attack / 200 ms release) wet leveller normalises the
   loop to ~0.18 RMS (±6 dB), reducing the periodic amplitude of a looped
   phrase. `FreezeParams::agc` can disable it for measurement.
+- **Spectral (v0.3)**: `Character::Spectral` averages the magnitude spectrum
+  of up to 3 Hann-windowed 2048-point frames, keeps the first frame's phases
+  and resynthesises with inverse FFT + overlap-add (hop 512, sum w^2 = 1.5)
+  while bin phases advance at the bin centre. No pitch needed, so chords and
+  noise freeze as a steady spectrum.
+- **Chunked capture (v0.3)**: captures longer than 2 s copy 262144 samples per
+  channel per `process()` block from the ring; the voice stays silent until
+  the copy completes, then starts its fade-in. `reserveLoopCapacity()` sizes
+  the ring (LOOP + 1.5 s, 4–65 s) and the voice buffers on the message thread
+  with a capture/process handshake.
 - **Characters (v0.2)**: `Character::Note` is the period-locked loop;
   `Diffuse` runs the wet bus through four Schroeder allpasses and a 4-line
   Hadamard feedback delay network with modulated taps (plus 25% direct loop

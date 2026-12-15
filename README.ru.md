@@ -1,13 +1,14 @@
-# IceCrystal v0.2.2 — NAM A2 + Freeze для macOS
+# IceCrystal v0.3.0 — NAM A2 + Freeze для macOS
 
 [English](README.md) · **Русский**
 
 Standalone-приложение для macOS: загрузка NAM A2-моделей (`.nam`) и встроенная
 эмуляция EHX **Pico Deep Freeze** (2023) + **Classic Freeze** (2010).
 
-**Статус:** v0.2.2 собрана и запускается (RT-safe захват, universal arm64+x86_64). Три характера звука:
-**NOTE** (луп по периодам), **DIFFUSE** (FDN-хвост), **SYNTH** (аддитивный
-ресинтез).
+**Статус:** v0.3.0 собрана и запускается (RT-safe чанковый захват, ring по
+LOOP, universal arm64+x86_64). Четыре характера звука: **NOTE** (луп по
+периодам), **DIFFUSE** (FDN-хвост), **SYNTH** (аддитивный ресинтез),
+**SPECTRAL** (STFT magnitude hold).
 **Лицензия:** IceCrystal как целое — AGPLv3 (JUCE 9 AGPL); `freeze-dsp` — MIT;
 upstream-форк — MIT (см. [`LICENSES.md`](LICENSES.md) и [`COPYING`](COPYING)).
 
@@ -47,6 +48,12 @@ upstream-форк — MIT (см. [`LICENSES.md`](LICENSES.md) и [`COPYING`](COP
 - Пресеты сохраняют режим/Dry/Effect/Speed/Gliss/Smooth/Diffusion; footswitch
   и pop-layer — performance state, сбрасываются при restore.
 
+## Скачать
+
+Готовые сборки лежат в [GitHub Releases](https://github.com/mikhguit/icecrystal/releases).
+Локальная сборка подписана ad-hoc (Developer ID пока нет): при первом запуске
+правый клик → «Открыть», либо `xattr -dr com.apple.quarantine IceCrystal.app`.
+
 ## Быстрый старт
 
 Нужны macOS, Xcode Command Line Tools и CMake 3.22+. Первый configure сам
@@ -79,7 +86,8 @@ ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets" \
   ./build/test/DspTests_artefacts/Release/DspTests --gtest_brief=1
 ```
 
-Текущий результат: FreezeDSP — все тесты; полный DSP-suite — **249/249**.
+Текущий результат: FreezeDSP — все тесты (22 функции); полный DSP-suite —
+**249/249**.
 
 ---
 
@@ -123,14 +131,15 @@ icecrystal/
 
 WAV-примеры в `freeze-dsp/demos/`:
 `classic-latch`, `classic-slow`, `pico-latch`, `pico-moment`, `pico-auto`,
-`pico-latch-attack0` vs `pico-latch-smooth`, плюс характеры v0.2:
-`v02-note`, `v02-diffuse`, `v02-synth`.
+`pico-latch-attack0` vs `pico-latch-smooth`, характеры v0.2
+`v02-note`, `v02-diffuse`, `v02-synth` и `v03-spectral`.
 
 ## Известные ограничения
 
 - GLISS — varispeed-портamento (ленточного типа, форманты плывут), а не питч-шифтер с сохранением формант.
 - Нет A/B с железом; L/X/diffusion/Auto — гипотезы.
-- Universal-сборка есть; подпись и нотаризация — следующий шаг.
+- Сборка подписана ad-hoc; для Developer ID-подписи и нотаризации нужен
+  сертификат Apple (`scripts/release-macos.sh` поддерживает оба).
 - Онлайн-каталог Tone3000 требует свой publishable key; локальные A2 работают.
 - TONE3000 browser сохраняет upstream-брендинг; продукт и app data —
   IceCrystal.

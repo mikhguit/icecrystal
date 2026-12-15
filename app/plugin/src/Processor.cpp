@@ -423,7 +423,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout TONE3000Processor::createPar
   layout.add(normParam("freezeMotion", 58, 0.15f));
   layout.add(std::make_unique<juce::AudioParameterChoice>(
       juce::ParameterID{"freezeCharacter", 59}, "freezeCharacter",
-      juce::StringArray{"Note", "Diffuse", "Synth"}, 0));
+      juce::StringArray{"Note", "Diffuse", "Synth", "Spectral"}, 0));
   layout.add(normParam("freezeAttack", 54, 0.35f));
   layout.add(normParam("freezeDiffusion", 55, 0.25f));
   layout.add(std::make_unique<juce::AudioParameterBool>(
@@ -1279,6 +1279,7 @@ void TONE3000Processor::updateFreezeEngine() {
   p.motion = cacheFreezeMotion;
   p.character = cacheFreezeCharacter == 1 ? icecrystal::Character::Diffuse
                 : cacheFreezeCharacter == 2 ? icecrystal::Character::Synth
+                : cacheFreezeCharacter == 3 ? icecrystal::Character::Spectral
                                             : icecrystal::Character::Note;
   // LOOP: 20 ms .. 60 s, logarithmic. Values in the hundreds of ms are the
   // freeze range; seconds are deliberately looper-like.

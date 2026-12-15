@@ -18,6 +18,14 @@ constexpr int kMaxVoices = 4;
 constexpr double kRingSeconds = 65.0;
 constexpr double kMaxLoopSeconds = 60.0;
 constexpr double kMinLoopSeconds = 0.02;
+
+// Spectral character (STFT magnitude hold): 2048-point Hann analysis and
+// synthesis windows, hop N/4 (sum of w^2 = 1.5), up to 4 analysis frames.
+constexpr int kSpecSize = 2048;
+constexpr int kSpecHop = kSpecSize / 4;
+constexpr int kSpecBins = kSpecSize / 2 + 1;
+constexpr int kSpecFrames = 3;
+constexpr float kSpecOlaNorm = 1.0f / 1.5f;
 constexpr double kPreRollSeconds = 0.02;
 constexpr double kDoubleTapSeconds = 0.35;
 constexpr double kOnsetRefractorySeconds = 0.25;
@@ -103,6 +111,21 @@ void fftRadix2 (std::vector<float>& re, std::vector<float>& im)
   }
 }
 
+/// Inverse radix-2 FFT via the conjugate trick (re /= n, im /= n).
+void ifftRadix2 (std::vector<float>& re, std::vector<float>& im)
+{
+  const int n = (int) re.size();
+  for (int i = 0; i < n; ++i)
+    im[(size_t) i] = -im[(size_t) i];
+  fftRadix2 (re, im);
+  const float inv = 1.0f / (float) n;
+  for (int i = 0; i < n; ++i)
+  {
+    re[(size_t) i] *= inv;
+    im[(size_t) i] = -im[(size_t) i] * inv;
+  }
+}
+
 struct Voice
 {
   int id = 0;
@@ -155,6 +178,25 @@ struct Voice
   bool popping = false;
   bool active = true;
 
+  /// Chunked capture state: a long loop is copied from the ring across
+  /// several blocks, so the audio thread never spends milliseconds in one
+  /// memcpy. While copying the voice is silent (env stays 0).
+  bool copying = false;
+  int copySrcStart = 0;   // ring index of sample 0 of the captured window
+  int copyDone = 0;
+  int copyTotal = 0;
+  bool pendingSynth = false;
+  bool pendingSpectral = false;
+  float pendingFadeIn = 0.0f;
+
+  /// STFT magnitude-hold state (Character::Spectral).
+  bool spectral = false;
+  std::vector<float> specMag;     // [kSpecBins] frozen magnitudes
+  std::vector<double> specPhase;  // [kSpecBins] bin phases
+  std::vector<float> specOla;     // [kSpecSize] overlap-add ring
+  int specReadPos = 0;
+  int specCountdown = 0;
+
   /// Allocates the loop buffer once, from the message thread.
   void prepare (int channels, int capacity)
   {
@@ -164,6 +206,9 @@ struct Voice
       ch.assign ((size_t) std::max (1, capacity), 0.0f);
     partials.clear();
     partials.reserve (32);
+    specMag.assign ((size_t) kSpecBins, 0.0f);
+    specPhase.assign ((size_t) kSpecBins, 0.0);
+    specOla.assign ((size_t) kSpecSize, 0.0f);
   }
 
   /// Resets the per-capture state without touching the buffer capacity.
@@ -194,6 +239,17 @@ struct Voice
     decayCoeff = 1.0f;
     popping = false;
     active = false;
+    copying = false;
+    copySrcStart = 0;
+    copyDone = 0;
+    copyTotal = 0;
+    pendingSynth = false;
+    pendingSpectral = false;
+    pendingFadeIn = 0.0f;
+    spectral = false;
+    specReadPos = 0;
+    specCountdown = 0;
+    std::fill (specOla.begin(), specOla.end(), 0.0f);
   }
 };
 
@@ -378,6 +434,13 @@ struct FreezeEngine::Impl
   int voiceCapacity = 0;
   std::atomic<bool> captureInProgress{false};
   std::atomic<bool> resizing{false};
+  std::atomic<bool> processing{false};
+
+  // Per-block copy budget for chunked captures: 262144 samples per channel
+  // (~1 MB stereo) is about 0.1 ms of memcpy, and a 60 s loop finishes in
+  // ~11 blocks (~30 ms at 128 samples).
+  static constexpr int kCopyChunkSamples = 262144;
+  static constexpr int kInlineCopySamples = 96000;  // <= 2 s at 48 kHz: one memcpy
 
   // Scratch memory for capture-time analysis: allocated once, never on the
   // audio thread.
@@ -386,6 +449,12 @@ struct FreezeEngine::Impl
   std::vector<float> yinCmnd;
   std::vector<float> onsetEnv;
   std::vector<float> partialMono;
+
+  // Spectral scratch (shared by analysis and synthesis: voices render one at
+  // a time).
+  std::vector<float> specRe;
+  std::vector<float> specIm;
+  std::vector<float> specWin;
 
   std::vector<Allpass> diffL;
   std::vector<Allpass> diffR;
@@ -423,6 +492,20 @@ struct FreezeEngine::Impl
   int refractorySamples() const
   {
     return (int) std::lround (kOnsetRefractorySeconds * sr);
+  }
+
+  bool anyVoiceCopying() const
+  {
+    for (const auto& v : voices)
+      if (v.active && v.copying)
+        return true;
+    return false;
+  }
+
+  int ringSamplesForSeconds (double loopPlusHeadroom) const
+  {
+    const double sec = clampd (loopPlusHeadroom + 1.5, 4.0, kRingSeconds);
+    return std::max (1024, (int) std::lround (sec * sr));
   }
 
   int activeVoicesImpl() const
@@ -896,27 +979,47 @@ struct FreezeEngine::Impl
     if (start < 0)
       start += ringLen;
 
-    // The capture can be long (up to 60 s in "looper length" settings), so
-    // copy the circular ring as at most two contiguous memcpys per channel.
-    for (int ch = 0; ch < nch; ++ch)
-    {
-      const int first = std::min (targetLength, ringLen - start);
-      std::memcpy (v.buf[(size_t) ch].data(), ring[(size_t) ch].data() + start,
-                   sizeof (float) * (size_t) first);
-      if (targetLength > first)
-        std::memcpy (v.buf[(size_t) ch].data() + first, ring[(size_t) ch].data(),
-                     sizeof (float) * (size_t) (targetLength - first));
-    }
-
     v.pitchHz = pitch.confidence > 0.30f ? (float) pitch.hz : 0.0f;
 
-    // Character::Synth resynthesises the captured harmonics instead of
-    // looping the buffer. A chord or an unpitched capture falls back to the
-    // loop, so the freeze never goes silent.
-    if (params.character == Character::Synth && v.pitchHz > 0.0f)
+    // Short loops (the common freeze case) copy in one go. Long loops are
+    // copied in chunks from process(): a 60 s stereo window is 23 MB, which
+    // is ~1.6 ms in a single memcpy and can miss the audio deadline at small
+    // block sizes. The ring keeps the window's source samples for at least
+    // 1.5 s, so a ~30 ms copy spread over blocks is safe.
+    const bool deferred = targetLength > kInlineCopySamples;
+    if (! deferred)
     {
-      analyzePartialsInto (v.buf, targetLength, (double) v.pitchHz, v.partials);
-      v.synth = ! v.partials.empty();
+      for (int ch = 0; ch < nch; ++ch)
+      {
+        const int first = std::min (targetLength, ringLen - start);
+        std::memcpy (v.buf[(size_t) ch].data(), ring[(size_t) ch].data() + start,
+                     sizeof (float) * (size_t) first);
+        if (targetLength > first)
+          std::memcpy (v.buf[(size_t) ch].data() + first, ring[(size_t) ch].data(),
+                       sizeof (float) * (size_t) (targetLength - first));
+      }
+
+      // Character::Synth resynthesises the captured harmonics instead of
+      // looping the buffer. A chord or an unpitched capture falls back to the
+      // loop, so the freeze never goes silent.
+      if (params.character == Character::Synth && v.pitchHz > 0.0f)
+      {
+        analyzePartialsInto (v.buf, targetLength, (double) v.pitchHz, v.partials);
+        v.synth = ! v.partials.empty();
+      }
+      else if (params.character == Character::Spectral)
+      {
+        analyzeSpectralInto (v.buf, targetLength, v);
+      }
+    }
+    else
+    {
+      v.copying = true;
+      v.copySrcStart = start;
+      v.copyDone = 0;
+      v.copyTotal = targetLength;
+      v.pendingSynth = params.character == Character::Synth && v.pitchHz > 0.0f;
+      v.pendingSpectral = params.character == Character::Spectral;
     }
 
     if (glissSec > 0.0 && oldPitch > 0.0f && v.pitchHz > 0.0f)
@@ -936,7 +1039,15 @@ struct FreezeEngine::Impl
 
     // The captured attack is softened both at engage and once per loop.
     const double effectiveFadeIn = fadeInSec + (double) attack * 0.15;
-    if (effectiveFadeIn > 0.0)
+    if (deferred)
+    {
+      // Silent until the copy finishes; then finalizeCopy starts the fade.
+      v.env = 0.0f;
+      v.envTarget = 1.0f;
+      v.envStep = 0.0f;
+      v.pendingFadeIn = (float) effectiveFadeIn;
+    }
+    else if (effectiveFadeIn > 0.0)
     {
       v.env = 0.0f;
       v.envTarget = 1.0f;
@@ -985,28 +1096,218 @@ struct FreezeEngine::Impl
 
   }
 
-  /// Allocates the per-voice loop buffers. Message thread only. Returns false
-  /// when a freeze is currently sounding (retry later) — resizing a buffer the
-  /// audio thread is reading would corrupt the active loop.
-  bool reserveVoiceCapacity (double seconds)
+  /// STFT magnitude hold analysis: average the magnitude spectrum over a few
+  /// Hann-windowed frames of the loop, keep the phases of the first frame.
+  /// Returns false when the capture is silent (caller falls back to the loop).
+  bool analyzeSpectralInto (const std::vector<std::vector<float>>& buf, int length, Voice& v)
   {
-    if (activeVoicesImpl() > 0)
+    if (length < 512 || buf.empty() || (int) specRe.size() < kSpecSize)
       return false;
 
-    const int samples = clampi ((int) std::lround (clampd (seconds, 0.1, kMaxLoopSeconds + 1.0) * sr),
-                                1024, ringLen - preRoll - 1);
-    if (samples == voiceCapacity && ! voices.empty() && voices[0].buf.size() == (size_t) nch)
+    std::fill (v.specMag.begin(), v.specMag.end(), 0.0f);
+    const int frames = std::max (1, std::min (kSpecFrames, length >= kSpecSize
+                                                                 ? kSpecFrames
+                                                                 : 1));
+    for (int f = 0; f < frames; ++f)
+    {
+      const int start = length >= kSpecSize && frames > 1
+                            ? (int) ((long long) f * (long long) (length - kSpecSize) / (frames - 1))
+                            : 0;
+      for (int i = 0; i < kSpecSize; ++i)
+      {
+        const int idx = start + i;
+        float x = 0.0f;
+        if (idx < length)
+          x = buf.size() > 1 ? 0.5f * (buf[0][(size_t) idx] + buf[1][(size_t) idx])
+                             : buf[0][(size_t) idx];
+        specRe[(size_t) i] = x * specWin[(size_t) i];
+        specIm[(size_t) i] = 0.0f;
+      }
+      fftRadix2 (specRe, specIm);
+
+      for (int k = 0; k < kSpecBins; ++k)
+      {
+        const float re = specRe[(size_t) k];
+        const float im = specIm[(size_t) k];
+        const float mag = std::sqrt (re * re + im * im);
+        v.specMag[(size_t) k] += mag;
+        if (f == 0)
+          v.specPhase[(size_t) k] = (k == 0 || k == kSpecBins - 1) ? 0.0
+                                                                    : (double) std::atan2 (im, re);
+      }
+    }
+
+    double energy = 0.0;
+    for (int k = 0; k < kSpecBins; ++k)
+    {
+      v.specMag[(size_t) k] /= (float) frames;
+      energy += (double) v.specMag[(size_t) k] * (double) v.specMag[(size_t) k];
+    }
+    if (energy < 1.0e-8)
+      return false;
+
+    std::fill (v.specOla.begin(), v.specOla.end(), 0.0f);
+    v.specReadPos = 0;
+    v.specCountdown = 0;
+    v.spectral = true;
+    return true;
+  }
+
+  /// Produces the next Hann-windowed, inverse-FFT frame of the frozen
+  /// spectrum and overlap-adds it into the voice's OLA ring. Bin phases
+  /// advance at the bin centre frequency (phase vocoder).
+  void synthesizeSpectralFrame (Voice& v)
+  {
+    const int half = kSpecSize / 2;
+    for (int k = 0; k <= half; ++k)
+    {
+      const float mag = v.specMag[(size_t) k];
+      float re, im;
+      if (k == 0 || k == half)
+      {
+        re = mag;
+        im = 0.0f;
+      }
+      else
+      {
+        re = mag * (float) std::cos (v.specPhase[(size_t) k]);
+        im = mag * (float) std::sin (v.specPhase[(size_t) k]);
+      }
+      specRe[(size_t) k] = re;
+      specIm[(size_t) k] = im;
+      if (k > 0 && k < half)
+      {
+        specRe[(size_t) (kSpecSize - k)] = re;
+        specIm[(size_t) (kSpecSize - k)] = -im;
+      }
+    }
+
+    ifftRadix2 (specRe, specIm);
+
+    for (int n = 0; n < kSpecSize; ++n)
+    {
+      const float y = specRe[(size_t) n] * specWin[(size_t) n] * kSpecOlaNorm;
+      const int idx = v.specReadPos + n;
+      v.specOla[(size_t) (idx >= kSpecSize ? idx - kSpecSize : idx)] += y;
+    }
+
+    for (int k = 1; k < half; ++k)
+    {
+      double ph = v.specPhase[(size_t) k] + 2.0 * M_PI * (double) k * (double) kSpecHop / (double) kSpecSize;
+      if (ph > 2.0 * M_PI)
+        ph -= 2.0 * M_PI * std::floor (ph / (2.0 * M_PI));
+      v.specPhase[(size_t) k] = ph;
+    }
+  }
+
+  float readSpectral (Voice& v)
+  {
+    if (v.specCountdown <= 0)
+    {
+      synthesizeSpectralFrame (v);
+      v.specCountdown = kSpecHop;
+    }
+    --v.specCountdown;
+    const float y = v.specOla[(size_t) v.specReadPos];
+    v.specOla[(size_t) v.specReadPos] = 0.0f;
+    v.specReadPos = (v.specReadPos + 1) % kSpecSize;
+    return y;
+  }
+
+  void finalizeCopy (Voice& v)
+  {
+    v.copying = false;
+    if (v.pendingSynth)
+    {
+      analyzePartialsInto (v.buf, v.length, (double) v.pitchHz, v.partials);
+      v.synth = ! v.partials.empty();
+      v.pendingSynth = false;
+    }
+    if (v.pendingSpectral)
+    {
+      v.pendingSpectral = false;
+      analyzeSpectralInto (v.buf, v.length, v);
+    }
+    if (v.pendingFadeIn > 0.0f)
+    {
+      v.env = 0.0f;
+      v.envTarget = 1.0f;
+      v.envStep = 1.0f / (v.pendingFadeIn * (float) sr);
+    }
+    else
+    {
+      v.env = 1.0f;
+      v.envTarget = 1.0f;
+      v.envStep = 0.0f;
+    }
+    v.pendingFadeIn = 0.0f;
+  }
+
+  /// Audio thread: copies the next chunk of every deferred capture. Called
+  /// once per process() block before rendering, never while `resizing`.
+  void serviceCopies()
+  {
+    for (auto& v : voices)
+    {
+      if (! v.active || ! v.copying)
+        continue;
+
+      const int remain = v.copyTotal - v.copyDone;
+      const int chunk = std::min (remain, kCopyChunkSamples);
+      const int srcBase = (v.copySrcStart + v.copyDone) % ringLen;
+      for (int ch = 0; ch < nch; ++ch)
+      {
+        const int first = std::min (chunk, ringLen - srcBase);
+        std::memcpy (v.buf[(size_t) ch].data() + v.copyDone,
+                     ring[(size_t) ch].data() + srcBase,
+                     sizeof (float) * (size_t) first);
+        if (chunk > first)
+          std::memcpy (v.buf[(size_t) ch].data() + v.copyDone + first,
+                       ring[(size_t) ch].data(),
+                       sizeof (float) * (size_t) (chunk - first));
+      }
+      v.copyDone += chunk;
+      if (v.copyDone >= v.copyTotal)
+        finalizeCopy (v);
+    }
+  }
+
+  /// Allocates the per-voice loop buffers and sizes the ring for `seconds` of
+  /// loop. Message thread only. Returns false when a freeze is sounding or a
+  /// capture is in flight (retry later).
+  bool reserveVoiceCapacity (double seconds)
+  {
+    if (activeVoicesImpl() > 0 || anyVoiceCopying())
+      return false;
+
+    const double loopSec = clampd (seconds, 0.1, kMaxLoopSeconds + 1.0);
+    const int desiredRing = ringSamplesForSeconds (loopSec);
+    const int loopSamples = (int) std::lround (loopSec * sr);
+    const int safety = (int) std::lround (0.5 * sr);
+    const int desiredCapacity = clampi (loopSamples, 1024,
+                                        std::max (1024, desiredRing - preRoll - 1 - safety));
+    if (desiredRing == ringLen && desiredCapacity == voiceCapacity && ! voices.empty()
+        && voices[0].buf.size() == (size_t) nch)
       return true;
 
     // Handshake: a capture that started before `resizing` bails out, and we
-    // wait for one already running to finish before touching the buffers.
+    // wait for one already running (or a block touching the ring) to finish
+    // before reallocating. The audio thread sees `resizing` and skips the ring
+    // for the few blocks this takes.
     resizing.store (true, std::memory_order_seq_cst);
-    while (captureInProgress.load (std::memory_order_seq_cst))
+    while (captureInProgress.load (std::memory_order_seq_cst)
+           || processing.load (std::memory_order_seq_cst))
       std::this_thread::sleep_for (std::chrono::milliseconds (1));
 
-    voiceCapacity = samples;
+    if (desiredRing != ringLen)
+    {
+      ringLen = desiredRing;
+      ring.assign ((size_t) nch, std::vector<float> ((size_t) ringLen, 0.0f));
+      writePos = 0;
+    }
+    voiceCapacity = desiredCapacity;
     for (auto& v : voices)
-      v.prepare (nch, samples);
+      v.prepare (nch, desiredCapacity);
 
     resizing.store (false, std::memory_order_seq_cst);
     return true;
@@ -1185,7 +1486,7 @@ struct FreezeEngine::Impl
 
   void renderVoiceSample (Voice& v, float& outL, float& outR)
   {
-    if (! v.active)
+    if (! v.active || v.copying)
       return;
 
     if (v.useDecay)
@@ -1217,7 +1518,7 @@ struct FreezeEngine::Impl
     }
 
     float cycleGain = 1.0f;
-    if (! v.synth && v.cycleFade > 0 && v.length > v.xfade)
+    if (! v.synth && ! v.spectral && v.cycleFade > 0 && v.length > v.xfade)
     {
       double rel = v.phase - (double) (v.length - v.xfade);
       if (rel < 0.0)
@@ -1235,7 +1536,15 @@ struct FreezeEngine::Impl
     }
 
     const float level = v.gain * v.env * cycleGain;
-    if (level > 0.0f && v.synth)
+    if (level > 0.0f && v.spectral)
+    {
+      // Frozen spectrum: no loop periodicity, works for chords and noise.
+      const float s = readSpectral (v);
+      outL += s * level;
+      if (nch > 1)
+        outR += s * level;
+    }
+    else if (level > 0.0f && v.synth)
     {
       // Additive resynthesis: stable oscillators at the captured harmonic
       // frequencies. MOTION adds a slow per-partial amplitude drift and a
@@ -1288,7 +1597,7 @@ struct FreezeEngine::Impl
         v.modPhase -= 2.0 * M_PI;
     }
 
-    if (! v.synth)
+    if (! v.synth && ! v.spectral)
     {
       v.phase += effectiveRate;
       while (v.phase >= (double) v.length)
@@ -1313,8 +1622,8 @@ void FreezeEngine::prepare (double sampleRate, int maxBlockSize, int numChannels
   d.sr = sampleRate > 0.0 ? sampleRate : 48000.0;
   d.nch = std::max (1, std::min (2, numChannels));
   d.maxBlock = std::max (1, maxBlockSize);
-  d.ringLen = std::max (1024, (int) std::lround (kRingSeconds * d.sr));
-  d.ring.assign ((size_t) d.nch, std::vector<float> ((size_t) d.ringLen, 0.0f));
+  d.ringLen = 0;  // sized by reserveVoiceCapacity() below
+  d.ring.clear();
   d.preRoll = std::max (1, (int) std::lround (kPreRollSeconds * d.sr));
   d.gainCoeff = (float) (1.0 - std::exp (-1.0 / (0.005 * d.sr)));
   d.agcAttack = (float) (1.0 - std::exp (-1.0 / (0.010 * d.sr)));
@@ -1347,6 +1656,11 @@ void FreezeEngine::prepare (double sampleRate, int maxBlockSize, int numChannels
   d.yinCmnd.assign ((size_t) maxLag + 2, 0.0f);
   d.onsetEnv.assign (4096, 0.0f);
   d.partialMono.assign (8192, 0.0f);
+  d.specRe.assign (kSpecSize, 0.0f);
+  d.specIm.assign (kSpecSize, 0.0f);
+  d.specWin.assign (kSpecSize, 0.0f);
+  for (int i = 0; i < kSpecSize; ++i)  // periodic Hann (OLA sum = 1.5)
+    d.specWin[(size_t) i] = 0.5f - 0.5f * (float) std::cos (2.0 * M_PI * (double) i / (double) kSpecSize);
 
   // Default reserve: enough for the current LOOP plus headroom.
   d.reserveVoiceCapacity (std::max (2.0, (double) d.params.loopLengthSec + 0.5));
@@ -1513,20 +1827,32 @@ void FreezeEngine::process (float* const* channels, int numSamples)
   if (channels == nullptr || numSamples <= 0 || d.ringLen <= 0)
     return;
 
+  // `processing` is the ring handshake for reserveVoiceCapacity(): the reserve
+  // waits for this block to end, and while `resizing` is set a new block
+  // leaves the ring alone.
+  d.processing.store (true, std::memory_order_seq_cst);
+  const bool resizePending = d.resizing.load (std::memory_order_seq_cst);
+  if (! resizePending)
+    d.serviceCopies();
+
   for (int i = 0; i < numSamples; ++i)
   {
     const float inL = channels[0][i];
     const float inR = d.nch > 1 && channels[1] != nullptr ? channels[1][i] : inL;
 
-    d.ring[0][(size_t) d.writePos] = inL;
-    if (d.nch > 1)
-      d.ring[1][(size_t) d.writePos] = inR;
-    d.writePos = (d.writePos + 1) % d.ringLen;
+    if (! resizePending)
+    {
+      d.ring[0][(size_t) d.writePos] = inL;
+      if (d.nch > 1)
+        d.ring[1][(size_t) d.writePos] = inR;
+      d.writePos = (d.writePos + 1) % d.ringLen;
+    }
 
     d.dryCur += (d.dryTarget - d.dryCur) * d.gainCoeff;
     d.effCur += (d.effTarget - d.effCur) * d.gainCoeff;
 
-    d.detectOnset (0.5f * (inL + inR));
+    if (! resizePending)
+      d.detectOnset (0.5f * (inL + inR));
 
     float wetL = 0.0f;
     float wetR = 0.0f;
@@ -1591,6 +1917,8 @@ void FreezeEngine::process (float* const* channels, int numSamples)
       v.resetForCapture();
     d.hybridClearAt = -1;
   }
+
+  d.processing.store (false, std::memory_order_seq_cst);
 }
 
 bool FreezeEngine::isActive() const

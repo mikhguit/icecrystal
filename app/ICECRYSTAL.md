@@ -55,9 +55,10 @@ Product/bundle metadata: `IceCrystal`, `com.icecrystal.app`, plugin code
    `NOTE LOCK` (automatic) snaps the loop to whole pitch periods for a
    phase-coherent freeze; AGC levels the wet loop.
 6. `CHARACTER` picks the engine: `NOTE` (period-locked loop), `DIFFUSE`
-   (allpass diffusion + modulated 4-line FDN, an infinite smeared tail), or
+   (allpass diffusion + modulated 4-line FDN, an infinite smeared tail),
    `SYNTH` (Goertzel harmonic analysis resynthesised with stable oscillators;
-   chords fall back to `NOTE`). While a freeze is sounding, the header snowflake
+   chords fall back to `NOTE`), or `SPECTRAL` (STFT magnitude hold for chords
+   and noise). While a freeze is sounding, the header snowflake
    and the `FREEZE` stomp light blue (the stomp also says ACTIVE).
 
 ## MIDI footswitch (M-Vave Chocolate Plus and friends)

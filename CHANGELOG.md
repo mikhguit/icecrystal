@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.3.0 — 2026-12-15
+
+### Added
+
+- **Spectral character** (`CHAR SPECTRAL`): 2048-point Hann STFT magnitude
+  hold with hop N/4 and phase-vocoder bin advance. The frozen spectrum keeps
+  the captured timbre without loop periodicity and works for chords and noisy
+  material (no pitch needed). Up to 3 analysis frames averaged per capture;
+  resynthesis runs one inverse FFT per 512 samples per voice.
+- **Chunked long capture**: loops longer than 2 s are copied from the ring in
+  262144-sample chunks across process blocks instead of one multi-megabyte
+  memcpy. 60 s capture: trigger cost 0.45 ms, worst block 0.25 ms (was
+  1.6 ms in a single `setFootswitch` call).
+- **Ring sized by LOOP**: the capture ring grows/shrinks with the LOOP control
+  (max 65 s, min 4 s) via `reserveLoopCapacity`; default memory drops from
+  25 MB to ~1 MB.
+- `scripts/release-macos.sh`: universal build, optional Developer ID signing
+  and notarization, zip + dmg, optional `--publish`.
+- `docs/ci-workflow.yml`: GitHub Actions workflow (FreezeDSP tests + benchmark,
+  app tests and universal build, release on `v*` tags). It ships under `docs/`
+  because the current PAT lacks the `workflow` scope; copy it to
+  `.github/workflows/ci.yml` to activate (or push with a token that has the
+  `workflow` scope).
+
+### Changed
+
+- `bench_freeze` reserves the capacity for the requested loop, so long-loop
+  benchmarks exercise the real chunked path.
+
 ## v0.2.2 — 2026-12-07
 
 ### Added

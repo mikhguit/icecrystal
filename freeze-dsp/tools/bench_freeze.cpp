@@ -27,6 +27,7 @@ icecrystal::Character parseCharacter (const std::string& s)
 {
   if (s == "diffuse") return icecrystal::Character::Diffuse;
   if (s == "synth") return icecrystal::Character::Synth;
+  if (s == "spectral") return icecrystal::Character::Spectral;
   return icecrystal::Character::Note;
 }
 } // namespace
@@ -66,6 +67,7 @@ int main (int argc, char** argv)
   engine.prepare (sr, block, 2);
   engine.setMode (parseMode (modeName));
   engine.setParams (p);
+  engine.reserveLoopCapacity (std::max (2.0, (double) loopLen + 0.5));
 
   std::vector<float> l ((size_t) block, 0.0f);
   std::vector<float> r ((size_t) block, 0.0f);

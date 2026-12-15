@@ -14,7 +14,8 @@ enum class Character
 {
   Note = 0,     ///< period-locked time-domain loop (default)
   Diffuse = 1,  ///< loop fed through a modulated diffuse feedback network
-  Synth = 2     ///< additive resynthesis of the captured harmonics
+  Synth = 2,    ///< additive resynthesis of the captured harmonics
+  Spectral = 3  ///< STFT magnitude hold: frozen spectrum for chords/noise
 };
 
 enum class Mode

@@ -120,7 +120,7 @@ FreezeView::FreezeView (Services& services) : services_ (services)
   setWantsKeyboardFocus (true);
 
   addAndMakeVisible (title_);
-  title_.setText ("ICECRYSTAL FREEZE  v0.2.2", juce::dontSendNotification);
+  title_.setText ("ICECRYSTAL FREEZE  v0.3", juce::dontSendNotification);
   title_.setFont (Fonts::sans (18.0f, true));
   title_.setColour (juce::Label::textColourId, theme::kWhite);
   title_.setJustificationType (juce::Justification::centredLeft);
@@ -150,7 +150,7 @@ FreezeView::FreezeView (Services& services) : services_ (services)
   addAndMakeVisible (character_);
   styleCombo (character_);
   bindChoice (character_, "freezeCharacter",
-              juce::StringArray {"CHAR NOTE", "CHAR DIFFUSE", "CHAR SYNTH"});
+              juce::StringArray {"CHAR NOTE", "CHAR DIFFUSE", "CHAR SYNTH", "CHAR SPECTRAL"});
 
   for (auto* s : { &dry_, &effect_, &speed_, &gliss_, &attack_, &diffusion_, &loop_, &motion_ })
   {
