@@ -17,7 +17,8 @@
   (max 65 s, min 4 s) via `reserveLoopCapacity`; default memory drops from
   25 MB to ~1 MB.
 - `scripts/release-macos.sh`: universal build, optional Developer ID signing
-  and notarization, zip + dmg, optional `--publish`.
+  and notarization, zip + dmg (dmg skipped if hdiutil is unavailable), optional
+  `--publish`.
 - `docs/ci-workflow.yml`: GitHub Actions workflow (FreezeDSP tests + benchmark,
   app tests and universal build, release on `v*` tags). It ships under `docs/`
   because the current PAT lacks the `workflow` scope; copy it to

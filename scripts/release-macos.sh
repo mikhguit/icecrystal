@@ -88,11 +88,16 @@ ditto -c -k --keepParent "$BUNDLE" "$ZIP"
 STAGE="$(mktemp -d)"
 cp -R "$BUNDLE" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname "IceCrystal $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+if hdiutil create -volname "IceCrystal $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null 2>&1; then
+  echo "    dmg: $DMG"
+else
+  echo "    hdiutil failed; shipping zip only"
+  DMG=""
+fi
 rm -rf "$STAGE"
 
 echo "Artifacts:"
-ls -lh "$ZIP" "$DMG"
+ls -lh "$ZIP" ${DMG:+"$DMG"}
 
 if [ "$PUBLISH" = "1" ]; then
   TAG="v$VERSION"
@@ -100,7 +105,7 @@ if [ "$PUBLISH" = "1" ]; then
     gh release view "$TAG" >/dev/null 2>&1 || \
       gh release create "$TAG" --title "IceCrystal $VERSION" \
         --notes "IceCrystal $VERSION (universal arm64 + x86_64). See CHANGELOG.md." || true
-    gh release upload "$TAG" "$ZIP" "$DMG" --clobber
+    gh release upload "$TAG" "$ZIP" ${DMG:+"$DMG"} --clobber
   else
     echo "gh CLI not found; upload the artifacts manually to GitHub Releases ($TAG):"
     echo "  $ZIP"
