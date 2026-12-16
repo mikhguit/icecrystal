@@ -1,14 +1,16 @@
-# IceCrystal v0.3.0 — NAM A2 + Freeze for macOS
+# IceCrystal v0.4.0 — NAM A2 + Freeze for macOS
 
 **English** · [Русский](README.ru.md)
 
 A standalone macOS app that loads NAM A2 models (`.nam`) and emulates the EHX
 **Pico Deep Freeze** (2023) and **Classic Freeze** (2010).
 
-**Status:** v0.3.0 builds and runs (RT-safe chunked capture, ring sized by
-LOOP, universal arm64 + x86_64). Four freeze characters: **NOTE**
-(period-locked loop), **DIFFUSE** (FDN tail), **SYNTH** (additive
-resynthesis), **SPECTRAL** (STFT magnitude hold).
+**Status:** v0.4.0 — based on **tone3000-plugin 0.0.14** (new A2 engine,
+gapless preset switching, branch/merge routing, browser audition/search,
+JUCE 9.0.7). RT-safe chunked capture, ring sized by LOOP, universal
+arm64 + x86_64. Four freeze characters: **NOTE** (period-locked loop),
+**DIFFUSE** (FDN tail), **SYNTH** (additive resynthesis), **SPECTRAL**
+(STFT magnitude hold).
 
 **License:** IceCrystal as a whole is AGPLv3 (JUCE 9 is AGPL); `freeze-dsp` is
 MIT; the upstream fork is MIT (see [`LICENSES.md`](LICENSES.md) and
@@ -18,8 +20,12 @@ MIT; the upstream fork is MIT (see [`LICENSES.md`](LICENSES.md) and
 
 ## What works
 
-- NAM A2 (Full/Lite) through the `tone-3000/tone3000-plugin` fork, including
-  local `.nam` models and IRs.
+- NAM A2 (Full/Lite) through the `tone-3000/tone3000-plugin` fork (upstream
+  0.0.14) with the new `nam-a2-engine` SIMD engine and NAM core 0.7.0,
+  including local `.nam` models, folder artwork and IRs.
+- Upstream 0.0.14 features: gapless preset switching, branch/merge routing for
+  stereo chains, Pitch Shift Mix, browser audition and search by audio,
+  preset backup, accessibility improvements.
 - **Classic Freeze:** FAST / SLOW / LATCH, fade presets 200/400, 200/1000 and
   800/3200 ms, dry always unity, EFFECT controls the wet signal.
 - **Pico Deep Freeze:** LATCH / MOMENT / AUTO, DRY/EFFECT, SPEED/LAYER, GLISS,
@@ -90,7 +96,7 @@ ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets" \
 ```
 
 Current result: FreezeDSP passes all tests (22 test functions); the full DSP
-suite passes **249/249**.
+suite passes **381/381**.
 
 ---
 

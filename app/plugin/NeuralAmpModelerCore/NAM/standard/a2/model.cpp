@@ -8,10 +8,11 @@
     #define NAM_A2_RING_MODE 1
   #endif
 
-  #include "a2_fast.h"
+  #include "model.h"
 
   #include <algorithm>
   #include <array>
+  #include <atomic>
   #include <cmath>
   #include <cstddef>
   #include <cstring>
@@ -25,17 +26,17 @@
 
   #include <Eigen/Dense>
 
-  #include "../dsp.h"
+  #include "../../dsp.h"
 
 namespace nam
 {
-namespace wavenet
-{
-namespace a2_fast
+namespace a2
 {
 
 namespace
 {
+
+std::atomic<Factory> a2_factory{nullptr};
 
 // =============================================================================
 // A2FastModel<Channels>
@@ -66,12 +67,18 @@ public:
   ~A2FastModel() override = default;
 
   void process(NAM_SAMPLE** input, NAM_SAMPLE** output, int num_frames) override;
+  using DSP::prewarm;
+  void prewarm(const NAM_SAMPLE* constantInput, NAM_SAMPLE* constantOutput = nullptr) override;
+  bool ConstantInputGivesConstantOutput() const override { return true; }
   int GetPrewarmSamples() override { return _prewarm_samples; }
 
 protected:
   void SetMaxBufferSize(int maxBufferSize) override;
 
 private:
+  // Bound working storage independently of the maximum block accepted by process().
+  static constexpr int kProcessChunkSize = 256;
+
   struct Layer
   {
     int kernel_size = 0;
@@ -92,6 +99,7 @@ private:
 
     // Conv1D input history ring buffer, column-major (Channels rows).
     std::vector<float> history;
+    std::array<float, Channels> cached_prewarm_state{};
   #if NAM_A2_RING_MODE == 1
     // pow2 ring + tail mirror. Storage = (pow2_size + max_buffer_size) cols.
     // write_pos is kept in [0, pow2_size), reads use (pos & pow2_mask) and are
@@ -124,6 +132,7 @@ private:
 
   // Head ring buffer (Channels rows, col-major). Same ring layout as per-layer.
   std::vector<float> _head_history;
+  std::array<float, Channels> _cached_head_prewarm_state{};
   #if NAM_A2_RING_MODE == 1
   int _head_pow2_size = 0;
   int _head_pow2_mask = 0;
@@ -139,10 +148,20 @@ private:
   std::vector<float> _z; // per-layer conv output accumulator (tap-major)
   std::vector<float> _cond; // float32 copy of the double NAM_SAMPLE input, reused each block
   std::vector<float> _head_out; // float32 head output before writing to NAM_SAMPLE
+  int _chunk_size = kProcessChunkSize;
 
   int _prewarm_samples = 0;
+  bool _has_cached_prewarm_state = false;
+  NAM_SAMPLE _cached_prewarm_input = 0.0;
+  NAM_SAMPLE _cached_prewarm_output = 0.0;
 
   void _load_weights(std::vector<float>& weights);
+  void PrewarmFromCache();
+  void CacheStateAsPrewarmed();
+  void ProcessChunk(const NAM_SAMPLE* input, NAM_SAMPLE* output, int num_frames);
+  #if NAM_A2_RING_MODE == 1
+  int WriteMirroredRing(float* history, const float* input, int ring_size, int write_pos, int num_frames) const;
+  #endif
   void _ring_write(Layer& L, int num_frames);
   void _head_ring_write(int num_frames);
   void _layer_forward(int layer_idx, const float* cond, int num_frames);
@@ -172,11 +191,17 @@ A2FastModel<Channels>::A2FastModel(std::vector<float> weights, double expected_s
 
   _load_weights(weights);
 
-  int prewarm = 0;
+  // Receptive field = 1 (the sample being produced) + sum of per-layer lookbacks +
+  // (head kernel - 1). The leading 1 matches the generic WaveNet's prewarm count
+  // (model.cpp: mPrewarmSamples starts at 1 when there's no condition DSP), so the
+  // fast path warms up by exactly the same number of samples as the model it replaces.
+  int prewarm = 1;
   for (int i = 0; i < kNumLayers; i++)
     prewarm += _layers[i].max_lookback;
   prewarm += kHeadKernelSize - 1;
   _prewarm_samples = prewarm;
+
+  SetMaxBufferSize(0); // Allocate storage before the caller sets its maximum block size.
 }
 
 // -----------------------------------------------------------------------------
@@ -291,66 +316,158 @@ template <int Channels>
 void A2FastModel<Channels>::SetMaxBufferSize(int maxBufferSize)
 {
   DSP::SetMaxBufferSize(maxBufferSize);
+  _chunk_size = maxBufferSize > 0 ? std::min(maxBufferSize, kProcessChunkSize) : kProcessChunkSize;
 
-  _layer_in.assign(static_cast<size_t>(Channels) * maxBufferSize, 0.0f);
-  _head_sum.assign(static_cast<size_t>(Channels) * maxBufferSize, 0.0f);
-  _z.assign(static_cast<size_t>(Channels) * maxBufferSize, 0.0f);
-  _cond.assign(static_cast<size_t>(maxBufferSize), 0.0f);
-  _head_out.assign(static_cast<size_t>(maxBufferSize), 0.0f);
+  // Constructor allocation covers every logical chunk and ring size used here.
+  _layer_in.resize(static_cast<size_t>(Channels) * _chunk_size);
+  _head_sum.resize(static_cast<size_t>(Channels) * _chunk_size);
+  _z.resize(static_cast<size_t>(Channels) * _chunk_size);
+  _cond.resize(_chunk_size);
+  _head_out.resize(_chunk_size);
 
   for (auto& L : _layers)
   {
   #if NAM_A2_RING_MODE == 1
-    L.pow2_size = next_pow2(L.max_lookback + maxBufferSize);
+    L.pow2_size = next_pow2(L.max_lookback + _chunk_size);
     L.pow2_mask = L.pow2_size - 1;
-    L.history.assign(static_cast<size_t>(Channels) * (L.pow2_size + maxBufferSize), 0.0f);
+    L.history.resize(static_cast<size_t>(Channels) * (L.pow2_size + _chunk_size));
     L.write_pos = L.max_lookback;
   #else
-    L.history_cols = 2 * L.max_lookback + maxBufferSize;
-    L.history.assign(static_cast<size_t>(Channels) * L.history_cols, 0.0f);
+    L.history_cols = 2 * L.max_lookback + _chunk_size;
+    L.history.resize(static_cast<size_t>(Channels) * L.history_cols);
     L.write_pos = L.max_lookback;
   #endif
+    std::fill(L.history.begin(), L.history.end(), 0.0f);
   }
 
   const int head_lookback = kHeadKernelSize - 1;
   #if NAM_A2_RING_MODE == 1
-  _head_pow2_size = next_pow2(head_lookback + maxBufferSize);
+  _head_pow2_size = next_pow2(head_lookback + _chunk_size);
   _head_pow2_mask = _head_pow2_size - 1;
-  _head_history.assign(static_cast<size_t>(Channels) * (_head_pow2_size + maxBufferSize), 0.0f);
+  _head_history.resize(static_cast<size_t>(Channels) * (_head_pow2_size + _chunk_size));
   _head_write_pos = head_lookback;
   #else
-  _head_history_cols = 2 * head_lookback + maxBufferSize;
-  _head_history.assign(static_cast<size_t>(Channels) * _head_history_cols, 0.0f);
+  _head_history_cols = 2 * head_lookback + _chunk_size;
+  _head_history.resize(static_cast<size_t>(Channels) * _head_history_cols);
   _head_write_pos = head_lookback;
   #endif
+  std::fill(_head_history.begin(), _head_history.end(), 0.0f);
+}
+
+// -----------------------------------------------------------------------------
+// Prewarm-state cache
+//
+// Processing a constant for a full receptive field leaves every convolution
+// history constant in time. Keep one Channels-wide column from each layer and
+// the head so later prewarms can rebuild the complete histories directly.
+// -----------------------------------------------------------------------------
+template <int Channels>
+void A2FastModel<Channels>::prewarm(const NAM_SAMPLE* constantInput, NAM_SAMPLE* constantOutput)
+{
+  if (GetMaxBufferSize() == 0)
+    SetMaxBufferSize(NAM_DEFAULT_MAX_BUFFER_SIZE);
+
+  const NAM_SAMPLE input = constantInput == nullptr ? 0.0 : constantInput[0];
+  if (_has_cached_prewarm_state && input == _cached_prewarm_input)
+    PrewarmFromCache();
+  else
+  {
+    std::array<NAM_SAMPLE, kProcessChunkSize> input_block;
+    std::array<NAM_SAMPLE, kProcessChunkSize> output_block;
+    std::fill_n(input_block.data(), _chunk_size, input);
+    for (int remaining = _prewarm_samples; remaining > 0; remaining -= _chunk_size)
+      ProcessChunk(input_block.data(), output_block.data(), _chunk_size);
+    _cached_prewarm_output = output_block[_chunk_size - 1];
+    CacheStateAsPrewarmed();
+    _cached_prewarm_input = input;
+  }
+
+  if (constantOutput != nullptr)
+    constantOutput[0] = _cached_prewarm_output;
+}
+
+template <int Channels>
+void A2FastModel<Channels>::PrewarmFromCache()
+{
+  for (auto& L : _layers)
+  {
+    const size_t columns = L.history.size() / Channels;
+    for (size_t column = 0; column < columns; column++)
+    {
+      std::copy(L.cached_prewarm_state.begin(), L.cached_prewarm_state.end(),
+                L.history.begin() + static_cast<std::ptrdiff_t>(column * Channels));
+    }
+    L.write_pos = L.max_lookback;
+  }
+
+  const size_t head_columns = _head_history.size() / Channels;
+  for (size_t column = 0; column < head_columns; column++)
+  {
+    std::copy(_cached_head_prewarm_state.begin(), _cached_head_prewarm_state.end(),
+              _head_history.begin() + static_cast<std::ptrdiff_t>(column * Channels));
+  }
+  _head_write_pos = kHeadKernelSize - 1;
+}
+
+template <int Channels>
+void A2FastModel<Channels>::CacheStateAsPrewarmed()
+{
+  for (auto& L : _layers)
+  {
+  #if NAM_A2_RING_MODE == 1
+    const int last_column = (L.write_pos - 1) & L.pow2_mask;
+  #else
+    const int last_column = L.write_pos - 1;
+  #endif
+    std::copy_n(L.history.begin() + static_cast<std::ptrdiff_t>(last_column * Channels), Channels,
+                L.cached_prewarm_state.begin());
+  }
+
+  #if NAM_A2_RING_MODE == 1
+  const int last_head_column = (_head_write_pos - 1) & _head_pow2_mask;
+  #else
+  const int last_head_column = _head_write_pos - 1;
+  #endif
+  std::copy_n(_head_history.begin() + static_cast<std::ptrdiff_t>(last_head_column * Channels), Channels,
+              _cached_head_prewarm_state.begin());
+  _has_cached_prewarm_state = true;
 }
 
 // -----------------------------------------------------------------------------
 // Ring-write helpers.
-//   Mode 1: pow2 + tail mirror. Constant-time per block (one short memcpy
-//   into the ring, one mirror refresh).
+//   Mode 1: pow2 + tail mirror. Update the mirror only where the ring changed.
 //   Mode 0: linear with periodic memmove rewind. When write_pos nears the
 //   end of history, memmove the trailing max_lookback cols back to offset 0
 //   and reset write_pos. That memmove is the jitter spike we're measuring.
 // -----------------------------------------------------------------------------
+  #if NAM_A2_RING_MODE == 1
+template <int Channels>
+inline int A2FastModel<Channels>::WriteMirroredRing(float* history, const float* input, int ring_size, int write_pos,
+                                                  int num_frames) const
+{
+  const int first = std::min(num_frames, ring_size - write_pos);
+  const size_t start = static_cast<size_t>(write_pos) * Channels;
+  float* const mirror = history + static_cast<size_t>(ring_size) * Channels;
+  std::memcpy(history + start, input, static_cast<size_t>(first) * Channels * sizeof(float));
+  if (write_pos < _chunk_size)
+    std::memcpy(mirror + start, input,
+                static_cast<size_t>(std::min(first, _chunk_size - write_pos)) * Channels * sizeof(float));
+  if (first < num_frames)
+  {
+    const float* const wrapped_input = input + static_cast<size_t>(first) * Channels;
+    const size_t bytes = static_cast<size_t>(num_frames - first) * Channels * sizeof(float);
+    std::memcpy(history, wrapped_input, bytes);
+    std::memcpy(mirror, wrapped_input, bytes);
+  }
+  return (write_pos + num_frames) & (ring_size - 1);
+}
+  #endif
+
 template <int Channels>
 void A2FastModel<Channels>::_ring_write(Layer& L, int num_frames)
 {
   #if NAM_A2_RING_MODE == 1
-  const int mbs = GetMaxBufferSize();
-  float* const hist = L.history.data();
-  const float* const src = _layer_in.data();
-  const int wp = L.write_pos;
-  const int first = std::min(num_frames, L.pow2_size - wp);
-  std::memcpy(hist + static_cast<size_t>(wp) * Channels, src, static_cast<size_t>(first) * Channels * sizeof(float));
-  if (first < num_frames)
-  {
-    std::memcpy(hist, src + static_cast<size_t>(first) * Channels,
-                static_cast<size_t>(num_frames - first) * Channels * sizeof(float));
-  }
-  std::memcpy(
-    hist + static_cast<size_t>(L.pow2_size) * Channels, hist, static_cast<size_t>(mbs) * Channels * sizeof(float));
-  L.write_pos = (wp + num_frames) & L.pow2_mask;
+  L.write_pos = WriteMirroredRing(L.history.data(), _layer_in.data(), L.pow2_size, L.write_pos, num_frames);
   #else
   if (L.write_pos + num_frames > L.history_cols)
   {
@@ -369,20 +486,8 @@ template <int Channels>
 void A2FastModel<Channels>::_head_ring_write(int num_frames)
 {
   #if NAM_A2_RING_MODE == 1
-  const int mbs = GetMaxBufferSize();
-  float* const hist = _head_history.data();
-  const float* const src = _head_sum.data();
-  const int wp = _head_write_pos;
-  const int first = std::min(num_frames, _head_pow2_size - wp);
-  std::memcpy(hist + static_cast<size_t>(wp) * Channels, src, static_cast<size_t>(first) * Channels * sizeof(float));
-  if (first < num_frames)
-  {
-    std::memcpy(hist, src + static_cast<size_t>(first) * Channels,
-                static_cast<size_t>(num_frames - first) * Channels * sizeof(float));
-  }
-  std::memcpy(
-    hist + static_cast<size_t>(_head_pow2_size) * Channels, hist, static_cast<size_t>(mbs) * Channels * sizeof(float));
-  _head_write_pos = (wp + num_frames) & _head_pow2_mask;
+  _head_write_pos = WriteMirroredRing(_head_history.data(), _head_sum.data(), _head_pow2_size, _head_write_pos,
+                                      num_frames);
   #else
   const int keep = kHeadKernelSize - 1;
   if (_head_write_pos + num_frames > _head_history_cols)
@@ -426,14 +531,14 @@ void A2FastModel<Channels>::_layer_forward_k(Layer& L, const float* cond, int nu
 
   // Two conv strategies, dispatched at compile time on Channels:
   //
-  //   - Channels <= 4 (A2 nano): full-block tap-major. The z accumulator lives
+  //   - Channels <= 4 (A2-Lite): full-block tap-major. The z accumulator lives
   //     in the heap buffer across all taps, and for each tap the inner f-loop
   //     iterates over all num_frames. This gives clang frame-level
   //     parallelism — it vectorizes across 4 frames at a time, which matters
   //     more than weight-reload cost when the b-loop (3 wide) can't saturate
   //     NEON lanes on its own.
   //
-  //   - Channels >= 8 (A2 standard): frame-tiled tap-major with T=4. ztile
+  //   - Channels >= 8 (A2-Full): frame-tiled tap-major with T=4. ztile
   //     stays in NEON registers across all K taps, amortizing weight loads
   //     over 4 frames — equivalent to what a GEMM kernel does. Weight reuse
   //     matters here because the b-loop (8 wide) already saturates SIMD, so
@@ -654,12 +759,17 @@ void A2FastModel<Channels>::_head_forward(float* output, int num_frames)
 template <int Channels>
 void A2FastModel<Channels>::process(NAM_SAMPLE** input, NAM_SAMPLE** output, int num_frames)
 {
-  if (num_frames > GetMaxBufferSize())
-    SetMaxBufferSize(num_frames);
+  for (int offset = 0; offset < num_frames;)
+  {
+    const int frames = std::min(_chunk_size, num_frames - offset);
+    ProcessChunk(input[0] + offset, output[0] + offset, frames);
+    offset += frames;
+  }
+}
 
-  const NAM_SAMPLE* in0 = input[0];
-  NAM_SAMPLE* out0 = output[0];
-
+template <int Channels>
+void A2FastModel<Channels>::ProcessChunk(const NAM_SAMPLE* in0, NAM_SAMPLE* out0, int num_frames)
+{
   // Rechannel: layer_in[c, f] = _rechannel_w[c] * input[f] for c in Channels.
   // Also prepare float cond buffer (input copied to float for inner loops).
   float* cond = _cond.data();
@@ -690,16 +800,25 @@ void A2FastModel<Channels>::process(NAM_SAMPLE** input, NAM_SAMPLE** output, int
 // -----------------------------------------------------------------------------
 struct A2FastConfig : public ModelConfig
 {
-  int channels = 0;
+  explicit A2FastConfig(SlimmingMode mode)
+  : mode(mode)
+  {
+  }
 
+  // Note: Sample rate is a required argument by the parent class, but A2 is, by definition, 48k.
   std::unique_ptr<DSP> create(std::vector<float> weights, double sampleRate) override
   {
-    if (channels == 3)
+    if (const auto factory = a2_factory.load(); factory != nullptr && sampleRate == kSampleRate)
+    {
+      if (auto dsp = factory(mode, weights))
+        return dsp;
+    }
+    if (mode == SlimmingMode::Lite)
       return std::make_unique<A2FastModel<3>>(std::move(weights), sampleRate);
-    if (channels == 8)
-      return std::make_unique<A2FastModel<8>>(std::move(weights), sampleRate);
-    throw std::runtime_error("A2FastConfig: unsupported channel count " + std::to_string(channels));
+    return std::make_unique<A2FastModel<8>>(std::move(weights), sampleRate);
   }
+
+  const SlimmingMode mode;
 };
 
 // -----------------------------------------------------------------------------
@@ -761,6 +880,17 @@ bool is_a2_shape(const nlohmann::json& config, int* channels)
   // No post-stack head
   auto head_it = config.find("head");
   if (head_it != config.end() && !head_it->is_null())
+    return false;
+
+  // No conditioning DSP. When given a non-null condition_dsp the generic WaveNet
+  // builds a nested model and routes the conditioning signal through it before the
+  // layer stack; the fast path has no such stage and feeds the raw input as the
+  // condition. The condition DSP carries its own weights, so the parent weight
+  // stream is identical with or without it and the loader cannot detect the
+  // difference -- the detector must reject it here, or the fast path would silently
+  // produce different audio than the model it replaces.
+  auto cond_it = config.find("condition_dsp");
+  if (cond_it != config.end() && !cond_it->is_null())
     return false;
 
   // head_scale is loaded from the trailing weight, but require the field to
@@ -827,6 +957,14 @@ bool is_a2_shape(const nlohmann::json& config, int* channels)
       return false;
   }
 
+  // Legacy boolean `gated` (the pre-gating_mode schema): the generic parser maps
+  // gated==true to GATED layers, which the fast path does not implement. A genuinely
+  // gated model has a larger weight stream and the loader would throw, but reject it
+  // here so the boundary is enforced by the detector rather than a downstream error.
+  auto gated_it = la.find("gated");
+  if (gated_it != la.end() && gated_it->is_boolean() && gated_it->get<bool>())
+    return false;
+
   // secondary_activation: all null (or field absent)
   auto sa_it = la.find("secondary_activation");
   if (sa_it != la.end() && !sa_it->is_null())
@@ -856,6 +994,8 @@ bool is_a2_shape(const nlohmann::json& config, int* channels)
   if (lah_it->value("out_channels", 0) != 1)
     return false;
   if (lah_it->value("kernel_size", 0) != kHeadKernelSize)
+    return false;
+  if (lah_it->value("head_dilation", 1) != 1)
     return false;
   if (!lah_it->value("bias", false))
     return false;
@@ -890,13 +1030,15 @@ std::unique_ptr<ModelConfig> create_a2_fast_config(const nlohmann::json& config,
   int ch = 0;
   if (!is_a2_shape(config, &ch))
     throw std::runtime_error("create_a2_fast_config: config does not match A2 shape");
-  auto out = std::make_unique<A2FastConfig>();
-  out->channels = ch;
-  return out;
+  return std::make_unique<A2FastConfig>(ch == 3 ? SlimmingMode::Lite : SlimmingMode::Full);
 }
 
-} // namespace a2_fast
-} // namespace wavenet
+Factory set_factory(Factory factory)
+{
+  return a2_factory.exchange(factory);
+}
+
+} // namespace a2
 } // namespace nam
 
 #endif // NAM_ENABLE_A2_FAST

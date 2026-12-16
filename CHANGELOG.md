@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.4.0 — 2026-12-17
+
+Upstream integration: **tone-3000/tone3000-plugin 0.0.14** (197 commits since
+the 86b0b03 base). Merged as a real 3-way merge, all IceCrystal freeze/MIDI/UI
+work preserved.
+
+### From upstream 0.0.14
+
+- New **A2 engine** (`nam-a2-engine`, SIMD A2-Lite/A2-Full) and NAM core 0.7.0;
+  A2 models now run on the new engine.
+- **Gapless preset switching** (staged engines built off the audio path).
+- **Branch/merge routing** for stereo chains; Spread PRE placement.
+- **Pitch Shift Mix** parameter (and renumbered AU hints).
+- Browser: **audition** from tone cards, **search by audio**, capture search,
+  local folder artwork (`folder.png`), local tone identity, preset backup.
+- **Accessibility** improvements, knob mouse-wheel, settings cleanup.
+- Auth/security fixes: token only sent to the API origin, offline launch keeps
+  the session, pre-release update check.
+- **JUCE 9.0.7**; various DSP, timeline and build fixes; 381 DSP tests.
+
+### IceCrystal changes
+
+- Freeze AU parameter hints moved to **45–60** (upstream `pitchMix` took 44;
+  the IDs and saved state are unchanged).
+- Vendored dependencies updated: NeuralAmpModelerCore @ `a17870c` (0.7.0),
+  AudioDSPTools @ `0827c6c`, new `nam-a2-engine` @ `69e58b7` (still vendored,
+  no git submodules needed).
+- Preset footswitch reset preserved in the refactored preset loader.
+- Freeze panel still runs post-tone-stack on the full stereo image; Spectral /
+  chunked capture / MIDI freeze targets unchanged.
+
 ## v0.3.0 — 2026-12-15
 
 ### Added

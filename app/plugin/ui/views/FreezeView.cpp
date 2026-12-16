@@ -120,7 +120,7 @@ FreezeView::FreezeView (Services& services) : services_ (services)
   setWantsKeyboardFocus (true);
 
   addAndMakeVisible (title_);
-  title_.setText ("ICECRYSTAL FREEZE  v0.3", juce::dontSendNotification);
+  title_.setText ("ICECRYSTAL FREEZE  v0.4", juce::dontSendNotification);
   title_.setFont (Fonts::sans (18.0f, true));
   title_.setColour (juce::Label::textColourId, theme::kWhite);
   title_.setJustificationType (juce::Justification::centredLeft);

@@ -2,7 +2,7 @@
 
 [English](BUILD-NOTES.md) · **Русский**
 
-Обновлено: 2026-12-08 (исходные заметки — 2026-11-02). Машина: macOS 26.5.1, arm64, Xcode Command Line Tools, Homebrew есть, но `/opt/homebrew` не writable — ставили портативный CMake в `/tmp`.
+Обновлено: 2026-12-17 (исходные заметки — 2026-11-02). Машина: macOS 26.5.1, arm64, Xcode Command Line Tools, Homebrew есть, но `/opt/homebrew` не writable — ставили портативный CMake в `/tmp`.
 
 ## 1. IceCrystal app (форк TONE3000 plugin)
 
@@ -24,7 +24,7 @@ cmake --build build --target TONE3000_Standalone -j 8
 ```
 
 Результат: `build/plugin/TONE3000_artefacts/Release/Standalone/IceCrystal.app`
-(arm64 ~19 МБ, universal ~39 МБ; version 0.2.2, product name IceCrystal,
+(universal arm64 + x86_64, 40 МБ; version 0.4.0, product name IceCrystal,
 bundle id `com.icecrystal.app`).
 App data: `~/Library/Application Support/IceCrystal`.
 Для universal binary: `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"`.
@@ -39,8 +39,10 @@ ICECRYSTAL_DATA_DIR=/tmp/icecrystal-test-data \
   ./build/test/DspTests_artefacts/Release/DspTests --gtest_brief=1
 ```
 
-Текущий результат: **249/249 passed** с `ICECRYSTAL_PRESET_DIR` (иначе 248 +
-1 skip); `FreezeIntegration.*` — 3/3.
+Текущий результат: **381/381 passed** с `ICECRYSTAL_PRESET_DIR` (иначе 380 +
+1 skip); `FreezeIntegration.*` — 3/3. Требуется JUCE **9.0.7**; вендоренные
+зависимости: NeuralAmpModelerCore @ `a17870c` (core 0.7.0), AudioDSPTools @
+`0827c6c`, `nam-a2-engine` @ `69e58b7`.
 
 ## 2. NeuralAmpModelerCore + A2 benchmark
 

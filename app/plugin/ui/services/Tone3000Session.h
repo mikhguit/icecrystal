@@ -1,9 +1,9 @@
 // The plugin's ToneSession (port of useToneSession.ts + useT3kSelect.ts on
 // top of Tone3000Client): the signed-in identity, the OAuth login through
 // the system browser with a loopback redirect, and native's copy of the
-// access token. The webview's full-page redirect is gone, so the values the
-// web parked in sessionStorage across it (login intent, PKCE) are plain
-// fields here.
+// access token. The login never leaves this process, so the values the web
+// parked in sessionStorage across its full-page redirect (login intent,
+// PKCE) are plain fields here.
 //
 // Opening the browser is best effort: JUCE's launch reports success once
 // the launcher process forks, so a browser that refuses to start (Chromium
@@ -11,7 +11,9 @@
 // the sign-in screen always carries the authorize URL to copy into any
 // browser, and the device flow (RFC 8628) polls for a code entered on a
 // phone. All three paths feed the same loopback / token endpoints, so the
-// first to finish signs in and the others are dropped.
+// first to finish signs in and the others are dropped. If the listener
+// itself cannot start (a machine with no 127.0.0.1), nothing could take the
+// browser's redirect, so login() goes straight to the device flow.
 //
 // On iOS the system browser is replaced by an in-app sheet
 // (webauth::Sheet, ASWebAuthenticationSession): App Store review rejects a
@@ -27,7 +29,7 @@
 // shares the app's preferences file (the App Group container,
 // plugin/include/AppData.h), so a sign-in made in the TONE3000 app is its
 // sign-in too. With Config::signInViaApp, login() first re-reads that file
-// and simply proceeds when the app has already signed in; otherwise it
+// and proceeds when the app has already signed in; otherwise it
 // opens the sign-in screen straight on the device page
 // (AuthFlow::deviceOnly) and, alongside the device poll, re-reads the file
 // until the app's tokens appear. Whichever lands first finishes exactly as
@@ -62,6 +64,9 @@ public:
     // TONE3000 app, whose tokens arrive through the shared preferences (see
     // the header comment). The iOS AUv3.
     bool signInViaApp = false;
+    // Where the redirect listener binds. A test names an address no
+    // interface has, to play a machine whose loopback will not bind.
+    juce::String loopbackAddress = "127.0.0.1";
 
     // The build's .env values (T3kConfig.h).
     static Config fromBuild();
@@ -83,11 +88,16 @@ public:
 
   void getTone(int toneId, Reply<Tone> reply) override;
   void listToneModels(int toneId, const juce::String& format, Reply<std::vector<Model>> reply) override;
+  void findToneByContent(const juce::String& contentHash, Reply<std::optional<Tone>> reply) override;
   void setToneFavorite(int toneId, bool favorite, Done done) override;
   void searchTones(const ToneQuery& query, int page, int pageSize, Reply<TonePage> reply) override;
   void listTrending(const juce::String& gear, Reply<std::vector<Tone>> reply) override;
   void listTaxonomy(Taxonomy kind, const juce::String& text, Reply<std::vector<TaxonomyEntry>> reply) override;
-  void selectTone(int toneId, Done done) override;
+  void stageAudio(const juce::String& filename, const juce::MemoryBlock& wav, std::function<void(float)> progress,
+                  Reply<juce::String> reply) override;
+  void embedAudio(const juce::String& uploadId, Reply<juce::var> reply) override;
+  void similarTones(const juce::var& embedding, const ToneQuery& query, Reply<std::vector<Tone>> reply) override;
+  void resolveTone(int toneId, Reply<Tone> reply) override;
   void ensureNativeAuth(Done done) override;
 
   void login(LoginIntent intent) override;

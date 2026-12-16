@@ -38,6 +38,9 @@ public:
   juce::var loadLocalToneUrls(const juce::Array<juce::URL>& sources,
                               const std::string& targetInsertId) override;
   bool swapTone(const std::string& blockId, const juce::String& toneJson) override;
+  bool beginAudition(const juce::String& toneJson, const std::string& targetId) override;
+  bool commitAudition() override;
+  bool cancelAudition() override;
   bool refreshToneMetadata(const juce::String& toneJson) override;
   bool switchModel(const std::string& blockId, int modelId, const juce::var& model) override;
   bool retryModelLoad(const std::string& blockId) override;
@@ -51,8 +54,11 @@ public:
   bool swapChains() override;
   bool setChainBranch(const juce::String& side, const std::string& afterBlockId) override;
   bool clearChainBranch() override;
+  bool setChainMerge(const juce::String& side, const std::string& afterBlockId) override;
+  bool clearChainMerge() override;
   void setStereoMode(bool enabled) override;
   void setInputMode(const juce::String& mode) override;
+  void setSpreadPre(bool pre) override;
   void setActiveEditChain(const juce::String& side) override;
   void setNamSlimSizeDefault(double slimSize) override;
   void setMultiCore(bool enabled) override;
@@ -60,6 +66,7 @@ public:
 
   bool setBlockParam(const std::string& blockId, const juce::String& param, double value) override;
   bool setBlockSlimSize(const std::string& blockId, double slimSize) override;
+  bool setBlockIrStereo(const std::string& blockId, bool stereo) override;
   bool setBlockEqBand(const std::string& blockId, int bandIndex, const juce::var& band) override;
   bool setBlockEqEnabled(const std::string& blockId, bool enabled) override;
   bool setBlockEqPre(const std::string& blockId, bool pre) override;
@@ -73,6 +80,9 @@ public:
   bool renamePreset(const juce::String& presetId, const juce::String& newName) override;
   bool deletePreset(const juce::String& presetId) override;
   bool movePreset(const juce::String& presetId, int delta) override;
+
+  void exportPresetBackup(const juce::File& file, PresetTransferDone done) override;
+  void importPresets(const juce::Array<juce::URL>& urls, PresetTransferDone done) override;
 
   juce::var getAudioDeviceState() override;
   juce::var setAudioDeviceType(const juce::String& typeName) override;
@@ -100,6 +110,7 @@ public:
 
   juce::var getMeterLevels() override;
   void setTunerEnabled(bool enabled) override;
+  void setTunerMuted(bool muted) override;
   juce::var getTunerReading() override;
   void startAutoBalance() override;
   void cancelAutoBalance() override;
@@ -130,6 +141,7 @@ private:
   TONE3000Processor& processor_;
   juce::Component& peerHost_;
   std::unique_ptr<StandaloneAudioSettings> audioSettings_;
+  JUCE_DECLARE_WEAK_REFERENCEABLE(ProcessorBackend)
 };
 
 }  // namespace t3k::ui

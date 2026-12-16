@@ -1,14 +1,16 @@
-# IceCrystal v0.3.0 — NAM A2 + Freeze для macOS
+# IceCrystal v0.4.0 — NAM A2 + Freeze для macOS
 
 [English](README.md) · **Русский**
 
 Standalone-приложение для macOS: загрузка NAM A2-моделей (`.nam`) и встроенная
 эмуляция EHX **Pico Deep Freeze** (2023) + **Classic Freeze** (2010).
 
-**Статус:** v0.3.0 собрана и запускается (RT-safe чанковый захват, ring по
-LOOP, universal arm64+x86_64). Четыре характера звука: **NOTE** (луп по
-периодам), **DIFFUSE** (FDN-хвост), **SYNTH** (аддитивный ресинтез),
-**SPECTRAL** (STFT magnitude hold).
+**Статус:** v0.4.0 — на базе **tone3000-plugin 0.0.14** (новый A2-движок,
+бесшовное переключение пресетов, branch/merge-маршрутизация, прослушивание и
+поиск в браузере, JUCE 9.0.7). RT-safe чанковый захват, ring по LOOP,
+universal arm64+x86_64. Четыре характера звука: **NOTE** (луп по периодам),
+**DIFFUSE** (FDN-хвост), **SYNTH** (аддитивный ресинтез), **SPECTRAL**
+(STFT magnitude hold).
 **Лицензия:** IceCrystal как целое — AGPLv3 (JUCE 9 AGPL); `freeze-dsp` — MIT;
 upstream-форк — MIT (см. [`LICENSES.md`](LICENSES.md) и [`COPYING`](COPYING)).
 
@@ -16,8 +18,12 @@ upstream-форк — MIT (см. [`LICENSES.md`](LICENSES.md) и [`COPYING`](COP
 
 ## Что уже работает
 
-- NAM A2 (Full/Lite) через форк `tone-3000/tone3000-plugin`, включая локальные
-  `.nam` и IR.
+- NAM A2 (Full/Lite) через форк `tone-3000/tone3000-plugin` (upstream 0.0.14)
+  с новым SIMD-движком `nam-a2-engine` и NAM core 0.7.0, включая локальные
+  `.nam`, обложки папок и IR.
+- Возможности upstream 0.0.14: бесшовное переключение пресетов, branch/merge
+  для стерео-цепей, Pitch Shift Mix, прослушивание тонов и поиск по аудио в
+  браузере, бэкап пресетов, улучшения доступности.
 - **Classic Freeze:** FAST / SLOW / LATCH, fade-пресеты 200/400, 200/1000,
   800/3200 мс, dry всегда unity, EFFECT — wet.
 - **Pico Deep Freeze:** LATCH / MOMENT / AUTO, DRY/EFFECT, SPEED/LAYER, GLISS,
@@ -87,7 +93,7 @@ ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets" \
 ```
 
 Текущий результат: FreezeDSP — все тесты (22 функции); полный DSP-suite —
-**249/249**.
+**381/381**.
 
 ---
 

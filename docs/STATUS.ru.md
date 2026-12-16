@@ -2,7 +2,7 @@
 
 [English](STATUS.md) · **Русский**
 
-Обновлено: 2026-12-15. Версия: 0.3.0.
+Обновлено: 2026-12-17. Версия: 0.4.0.
 
 ## Решения
 
@@ -29,6 +29,11 @@
   - v0.3: `SPECTRAL` (STFT magnitude hold 2048, до 3 кадров, phase-vocoder,
     OLA hop 512); чанковый захват (262144 сэмпла/канал за блок, голос молчит
     до окончания копии); ring по LOOP (4–65 с, ~1 МБ вместо 25 МБ).
+  - v0.4: влит upstream 0.0.14 — SIMD-движок `nam-a2-engine`, NAM core 0.7.0,
+    JUCE 9.0.7, бесшовное переключение пресетов, branch/merge, Pitch Shift Mix,
+    прослушивание и поиск по аудио, обложки папок, бэкап пресетов, доступность,
+    фиксы авторизации. Freeze AU hints перенумерованы в 45–60 (`pitchMix` занял
+    44).
   - Classic Fast/Slow/Latch, fade-пресеты 200/400, 200/1000, 800/3200.
   - Pico Latch/Moment/Auto, Dry/Effect, Speed/Layer, Gliss (varispeed
     portamento), слои, spectral-flux onset.
@@ -76,12 +81,11 @@
   diffuse, synth, откат на аккорде, длинные лупы).
 - `FreezeIntegration.*`: **3/3 passed**, включая регрессионный тест
   `StereoModeFreezesOncePerBlock`.
-- Полный `DspTests`: **249/249 passed** с
+- Полный `DspTests`: **381/381 passed** с
   `ICECRYSTAL_DATA_DIR=/tmp/icecrystal-test-data` и
   `ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets"`
-  (иначе 248 + 1 optional skip).
-- `IceCrystal.app` собран (19 МБ, arm64) и запускается; universal
-  (`build-universal`, arm64+x86_64, 39 МБ) собирается из того же дерева.
+  (иначе 380 + 1 optional skip).
+- `IceCrystal.app` v0.4.0 собран и запускается (universal arm64+x86_64).
 - Бенчмарк v0.3: захват 60 с — 0.45 мс на нажатие, худший блок 0.25 мс;
   spectral p99 0.09 мс на блок, максимум захвата ~0.5 мс.
 - `bench_freeze` (v0.2.1): p50 0.005 мс, p99.9 0.05 мс, max 0.18 мс на захвате;

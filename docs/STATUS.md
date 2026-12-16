@@ -2,11 +2,12 @@
 
 **English** · [Русский](STATUS.ru.md)
 
-Updated: 2026-12-15. Version: 0.3.0.
+Updated: 2026-12-17. Version: 0.4.0.
 
 ## Decisions
 
-- Fork of `tone-3000/tone3000-plugin` (MIT), upstream `86b0b03`.
+- Fork of `tone-3000/tone3000-plugin` (MIT); base `86b0b03`, merged with
+  upstream **v0.0.14** (197 commits) on 2026-12-17.
 - Free / open source (AGPLv3 because of JUCE). A2-only. Target pedal: Pico Deep
   Freeze + Classic.
 - Working name: **IceCrystal**. No hardware for A/B yet.
@@ -31,6 +32,11 @@ Updated: 2026-12-15. Version: 0.3.0.
     analysis frames, phase-vocoder bin advance, OLA hop 512); chunked long
     capture (262144 samples/channel per block, voices silent until copied);
     ring sized by LOOP (4–65 s, default ~1 MB instead of 25 MB).
+  - v0.4: merged upstream 0.0.14 — `nam-a2-engine` SIMD A2 engine, NAM core
+    0.7.0, JUCE 9.0.7, gapless preset switching, branch/merge routing,
+    Pitch Shift Mix, browser audition / search by audio, local folder artwork,
+    preset backup, accessibility, auth fixes. Freeze AU hints 45–60
+    (`pitchMix` took 44).
   - Classic Fast/Slow/Latch, fade presets 200/400, 200/1000, 800/3200.
   - Pico Latch/Moment/Auto, Dry/Effect, Speed/Layer, Gliss (varispeed
     portamento), layers, spectral-flux onset.
@@ -79,12 +85,11 @@ Reason: the app-data folder was renamed to `IceCrystal`, so older presets in
   diffuse, synth, chord fallback, long loops).
 - `FreezeIntegration.*`: **3/3 passed**, including the stereo regression test
   (`StereoModeFreezesOncePerBlock`).
-- Full `DspTests`: **249/249 passed** with
+- Full `DspTests`: **381/381 passed** with
   `ICECRYSTAL_DATA_DIR=/tmp/icecrystal-test-data` and
   `ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets"`
-  (otherwise 248 + 1 optional skip).
-- `IceCrystal.app` builds (arm64, 19 MB) and runs; the universal build
-  (`build-universal`, arm64 + x86_64, 39 MB) is produced by the same tree.
+  (otherwise 380 + 1 optional skip).
+- `IceCrystal.app` v0.4.0 builds and runs (universal arm64 + x86_64).
 - v0.3 benchmark: 60 s capture trigger 0.45 ms, worst block 0.25 ms; spectral
   p99 0.09 ms per block, capture max ~0.5 ms.
 - `bench_freeze` (v0.2.1+): p50 0.005 ms, p99.9 0.05 ms, max 0.18 ms on

@@ -2,7 +2,7 @@
 
 **English** · [Русский](BUILD-NOTES.ru.md)
 
-Updated: 2026-12-08. Machine: macOS 26.5.1, arm64, Xcode Command Line Tools.
+Updated: 2026-12-17. Machine: macOS 26.5.1, arm64, Xcode Command Line Tools.
 Homebrew is present but `/opt/homebrew` is not writable, so a portable CMake was
 unpacked into `/tmp`.
 
@@ -26,12 +26,18 @@ cmake --build build --target TONE3000_Standalone -j 8
 ```
 
 Result: `build/plugin/TONE3000_artefacts/Release/Standalone/IceCrystal.app`
-(arm64 ~19 MB, universal ~39 MB; version 0.2.2, product name IceCrystal, bundle
-id `com.icecrystal.app`). App data: `~/Library/Application Support/IceCrystal`.
+(universal arm64 + x86_64, 40 MB; version 0.4.0, product name IceCrystal,
+bundle id `com.icecrystal.app`). App data:
+`~/Library/Application Support/IceCrystal`.
 
 `app/libs/` (JUCE, GoogleTest) is not committed; on a fresh clone CPM downloads
-them during the first configure. A path containing spaces needs the fixed
-`-Wl,-force_load` handling — already in `plugin/CMakeLists.txt`.
+them during the first configure. JUCE **9.0.7** is required (the configure
+applies its idempotent source patches). A path containing spaces needs the
+fixed `-Wl,-force_load` handling — already in `plugin/CMakeLists.txt`.
+
+Vendored dependencies (no git submodules; plain directories in the repo):
+NeuralAmpModelerCore @ `a17870c` (core 0.7.0), AudioDSPTools @ `0827c6c`,
+`nam-a2-engine` @ `69e58b7` (new A2 SIMD engine).
 
 A T3K publishable key is not needed for local files; the online catalog needs
 `.env` with `T3K_PUBLISHABLE_KEY=t3k_pub_...`.
@@ -44,7 +50,7 @@ ICECRYSTAL_PRESET_DIR="$HOME/Library/Application Support/IceCrystal/Presets" \
   ./build/test/DspTests_artefacts/Release/DspTests --gtest_brief=1
 ```
 
-Current result: **249/249 passed** (without `ICECRYSTAL_PRESET_DIR` it is 248
+Current result: **381/381 passed** (without `ICECRYSTAL_PRESET_DIR` it is 380
 plus one optional skip); `FreezeIntegration.*` — 3/3.
 
 Freeze DSP alone:

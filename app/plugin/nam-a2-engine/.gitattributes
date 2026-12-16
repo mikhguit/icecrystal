@@ -1,0 +1,5 @@
+# Large sources: collapsed in diffs on GitHub.
+engines/cortex-*/** linguist-generated=true
+bench/cortex-m7/expected.h linguist-generated=true
+*.namb binary
+*.raw binary
